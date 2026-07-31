@@ -729,6 +729,23 @@ function LedgerView({ showFullHashes, onReconcile, proxyOnline }) {
     return true
   })
 
+  // Downloads through apiFetch rather than a plain <a href> so the viewer key
+  // header is attached in dev (in prod nginx injects it).
+  async function exportCsv() {
+    try {
+      const res = await apiFetch(`/receipts/export?format=csv&limit=${fetchLimit}`)
+      if (!res.ok) throw new Error(`${res.status}`)
+      const url = URL.createObjectURL(await res.blob())
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `receipts-${new Date().toISOString().slice(0, 19).replace(/[:-]/g, '')}.csv`
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch {
+      setOffline(true)
+    }
+  }
+
   const pendingSessions = stats.sessions - stats.verified_sessions - stats.open_sessions
   const [page, setPage] = useState(0)
   const PAGE_SIZE = 20
@@ -835,6 +852,13 @@ function LedgerView({ showFullHashes, onReconcile, proxyOnline }) {
           />
           Auto-refresh
         </label>
+        <button
+          onClick={exportCsv}
+          title="Download the current fetch window as CSV"
+          style={{ padding: '7px 12px', background: SURF, border: `1px solid ${BORDER2}`, borderRadius: 3, color: MUTED, fontFamily: MONO, fontSize: 11, letterSpacing: '0.06em', cursor: 'pointer' }}
+        >
+          EXPORT CSV
+        </button>
       </div>
 
       {receipts.length < stats.total_receipts && (

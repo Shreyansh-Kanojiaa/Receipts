@@ -1,10 +1,13 @@
 import asyncio
+import csv
+import io
 import json
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
@@ -222,6 +225,46 @@ def call_tool(req: ToolCallRequest, _auth: dict = Depends(require_proxy)):
 @app.get("/receipts/all", response_model=list[ReceiptResponse])
 def list_all_receipts(limit: int = 50, _auth: dict = Depends(require_viewer)):
     return get_all_receipts(limit)
+
+
+_EXPORT_COLUMNS = [
+    "id", "session_id", "tool_name", "timestamp",
+    "input_hash", "output_hash", "status", "verdict", "hmac_signature",
+]
+
+
+@app.get("/receipts/export")
+def export_receipts(
+    format: str = "csv",
+    session_id: str | None = None,
+    limit: int = 1000,
+    _auth: dict = Depends(require_viewer),
+):
+    """Export the ledger for offline audit. Hash/signature columns only — the raw
+    tool_input/tool_output stay out of the file so an export can be shared without
+    leaking payloads."""
+    if format not in ("csv", "json"):
+        raise HTTPException(status_code=400, detail=f"Unknown format: {format}")
+
+    receipts = (
+        get_receipts_for_session(session_id) if session_id else get_all_receipts(limit)
+    )
+    rows = [{col: r.get(col) for col in _EXPORT_COLUMNS} for r in receipts]
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    disposition = f'attachment; filename="receipts-{stamp}.{format}"'
+
+    if format == "json":
+        return JSONResponse(rows, headers={"Content-Disposition": disposition})
+
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=_EXPORT_COLUMNS)
+    writer.writeheader()
+    writer.writerows(rows)
+    return Response(
+        buf.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": disposition},
+    )
 
 
 @app.get("/receipts/{session_id}", response_model=list[ReceiptResponse])
