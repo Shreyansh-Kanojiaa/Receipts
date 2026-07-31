@@ -1881,6 +1881,71 @@ function AlertRuleCard({ rule, onToggle, onDelete }) {
   )
 }
 
+function DeliveryLog() {
+  const [deliveries, setDeliveries] = useState([])
+  const [error, setError] = useState(null)
+
+  const load = useCallback(async () => {
+    try {
+      const res = await apiFetch('/alerts/deliveries?limit=25')
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      setDeliveries(await res.json())
+      setError(null)
+    } catch (e) {
+      setError(e.message)
+    }
+  }, [])
+
+  useEffect(() => { load() }, [load])
+
+  return (
+    <div style={{ marginTop: 28 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+        <span style={{ fontFamily: MONO, fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', color: DIM }}>DELIVERY_LOG</span>
+        <button
+          onClick={load}
+          style={{ padding: '4px 12px', background: 'transparent', border: `1px solid ${BORDER2}`, borderRadius: 2, color: DIM, fontFamily: MONO, fontSize: 10, letterSpacing: '0.08em', cursor: 'pointer' }}
+        >
+          REFRESH
+        </button>
+      </div>
+      {error ? (
+        <div style={{ padding: '8px 10px', borderRadius: 3, fontFamily: MONO, fontSize: 12, background: 'rgba(239,68,68,0.08)', border: `1px solid ${RED}`, color: RED }}>
+          Failed to load delivery log: {error}
+        </div>
+      ) : deliveries.length === 0 ? (
+        <div style={{ padding: '24px 0', textAlign: 'center', border: `1px solid ${BORDER}`, borderRadius: 2, fontFamily: MONO, fontSize: 12, color: MUTED }}>
+          No alerts delivered yet.
+        </div>
+      ) : (
+        <div style={{ border: `1px solid ${BORDER}`, borderRadius: 2, overflow: 'hidden' }}>
+          {deliveries.map(d => (
+            <div
+              key={d.id}
+              title={d.error || undefined}
+              style={{
+                display: 'grid', gridTemplateColumns: '130px 1fr 110px 120px 70px',
+                gap: 12, padding: '8px 14px', alignItems: 'center',
+                borderBottom: `1px solid ${BORDER}`,
+                borderLeft: `2px solid ${d.status === 'sent' ? GREEN : RED}`,
+                fontFamily: MONO, fontSize: 11, color: MUTED,
+              }}
+            >
+              <span>{fmtTs(d.created_at)}</span>
+              <span style={{ color: TEXT, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {d.rule_name ?? '(deleted rule)'}
+              </span>
+              <span>{d.channel ?? '—'}</span>
+              <span style={{ color: verdictColor(d.verdict) }}>{d.verdict}</span>
+              <span style={{ color: d.status === 'sent' ? GREEN : RED }}>{d.status.toUpperCase()}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function AlertsView() {
   const [rules, setRules]           = useState([])
   const [showForm, setShowForm]     = useState(false)
@@ -2247,6 +2312,8 @@ function AlertsView() {
           ))}
         </div>
       )}
+
+      <DeliveryLog />
     </div>
   )
 }

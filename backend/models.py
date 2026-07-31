@@ -131,6 +131,19 @@ class AlertRuleResponse(BaseModel):
     created_at: str
 
 
+class AlertDeliveryResponse(BaseModel):
+    id: str
+    rule_id: str
+    rule_name: str | None = None   # None if the rule has since been deleted
+    channel: str | None = None
+    session_id: str
+    receipt_id: str
+    verdict: str
+    status: Literal["sent", "failed"]
+    error: str | None = None
+    created_at: str
+
+
 class ApiKeyResponse(BaseModel):
     id: str
     label: str

@@ -14,6 +14,7 @@ from slowapi.middleware import SlowAPIMiddleware
 from slowapi.util import get_remote_address
 
 from models import (
+    AlertDeliveryResponse,
     AlertRuleCreate,
     AlertRuleResponse,
     AlertRuleUpdate,
@@ -35,6 +36,7 @@ from models import (
 )
 from database import (
     create_alert_rule,
+    get_alert_deliveries,
     delete_alert_rule,
     get_alert_rule,
     get_alert_rules,
@@ -502,6 +504,19 @@ def create_alert(req: AlertRuleCreate, _auth: dict = Depends(require_proxy)):
         config=json.dumps(req.config),
     )
     return _deserialize_rule(rule)
+
+
+@app.get("/alerts/deliveries", response_model=list[AlertDeliveryResponse])
+def list_alert_deliveries(
+    limit: int = 50,
+    rule_id: str | None = None,
+    _auth: dict = Depends(require_viewer),
+):
+    """Delivery log for alert rules — what actually went out, and what failed.
+
+    Declared before /alerts/{rule_id} so the literal path wins the match.
+    """
+    return get_alert_deliveries(limit, rule_id)
 
 
 @app.get("/alerts/{rule_id}", response_model=AlertRuleResponse)

@@ -496,6 +496,21 @@ def record_alert_delivery(
         conn.commit()
 
 
+def get_alert_deliveries(limit: int = 50, rule_id: str | None = None) -> list[dict]:
+    """Recent alert delivery attempts (sent and failed), newest first."""
+    sql = """SELECT d.*, r.name AS rule_name, r.channel
+             FROM alert_deliveries d LEFT JOIN alert_rules r ON r.id = d.rule_id"""
+    params: list = []
+    if rule_id:
+        sql += " WHERE d.rule_id = ?"
+        params.append(rule_id)
+    sql += " ORDER BY d.created_at DESC LIMIT ?"
+    params.append(limit)
+    with get_connection() as conn:
+        rows = conn.execute(sql, params).fetchall()
+    return [dict(row) for row in rows]
+
+
 def get_stats() -> dict:
     with get_connection() as conn:
         total_receipts    = conn.execute("SELECT COUNT(*) FROM receipts").fetchone()[0]
