@@ -124,6 +124,7 @@ Important ones:
 | `GET /receipts/export` | viewer | download the ledger as CSV or JSON (`?format=`, `?session_id=`, `?limit=`) |
 | `GET /receipts/{id}/integrity` | viewer | re-check one receipt's signature and payload hashes (read-only) |
 | `GET /stats` | viewer | aggregate receipt and session counts |
+| `GET /stats/tools` | viewer | per-tool call/error/verdict breakdown |
 | `GET /alerts` | viewer | list alert rules |
 | `POST /alerts` | proxy | create an alert rule |
 | `GET /alerts/deliveries` | viewer | delivery log — every alert attempt, sent or failed (`?limit=`, `?rule_id=`) |
@@ -184,7 +185,7 @@ The frontend is a single dashboard SPA with a fixed sidebar. It has these views:
 
 | View | Description |
 |---|---|
-| **Live Ledger** | Real-time receipt stream with stats, filtering (verdict/time/search), pagination, CSV export, and new-row highlighting |
+| **Live Ledger** | Real-time receipt stream with stats, per-tool breakdown, filtering (verdict/time/search), pagination, CSV export, and new-row highlighting |
 | **Sessions** | Session registry with status, scope, duration, receipt count, and verdict |
 | **Reconciliation** | Full-claim verification interface — select a session, run validation, view per-receipt cards with field-level match status |
 | **Alerts** | CRUD for alert rules — multi-step creation wizard, enable/disable toggle, test delivery, delete, plus a delivery log of recent sends and failures |

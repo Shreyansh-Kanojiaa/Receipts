@@ -131,6 +131,16 @@ class AlertRuleResponse(BaseModel):
     created_at: str
 
 
+class ToolStatsResponse(BaseModel):
+    tool_name: str
+    calls: int
+    errors: int
+    verified: int
+    contradicted: int
+    tampered: int
+    last_seen: str
+
+
 class AlertDeliveryResponse(BaseModel):
     id: str
     rule_id: str

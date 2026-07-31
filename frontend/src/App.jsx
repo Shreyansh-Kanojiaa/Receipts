@@ -646,6 +646,51 @@ function sessionPillProps(s) {
   return null
 }
 
+function ToolBreakdown() {
+  const [tools, setTools] = useState([])
+  const [open, setOpen] = usePersistedBool('receipts.toolBreakdown', false)
+
+  useEffect(() => {
+    if (!open) return
+    apiFetch('/stats/tools')
+      .then(r => r.ok ? r.json() : [])
+      .then(setTools)
+      .catch(() => setTools([]))
+  }, [open])
+
+  return (
+    <div style={{ marginBottom: 20 }}>
+      <button
+        onClick={() => setOpen(!open)}
+        style={{ padding: '4px 0', background: 'transparent', border: 'none', color: DIM, fontFamily: MONO, fontSize: 10, letterSpacing: '0.1em', cursor: 'pointer' }}
+      >
+        {open ? '▾' : '▸'} TOOL_BREAKDOWN
+      </button>
+      {open && (
+        <div style={{ marginTop: 8, border: `1px solid ${BORDER}`, borderRadius: 2, overflow: 'hidden' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 70px 70px 90px 110px 90px', gap: 12, padding: '7px 14px', background: SURF2, borderBottom: `1px solid ${BORDER}`, fontFamily: MONO, fontSize: 10, color: DIM, letterSpacing: '0.1em' }}>
+            <span>TOOL</span><span>CALLS</span><span>ERRORS</span><span>VERIFIED</span><span>CONTRADICTED</span><span>TAMPERED</span>
+          </div>
+          {tools.length === 0 ? (
+            <div style={{ padding: '20px 0', textAlign: 'center', fontFamily: MONO, fontSize: 12, color: MUTED }}>
+              No tool calls recorded yet.
+            </div>
+          ) : tools.map(t => (
+            <div key={t.tool_name} title={`last seen ${t.last_seen}`} style={{ display: 'grid', gridTemplateColumns: '1fr 70px 70px 90px 110px 90px', gap: 12, padding: '8px 14px', borderBottom: `1px solid ${BORDER}`, fontFamily: MONO, fontSize: 11, color: MUTED }}>
+              <span style={{ color: TEXT }}>{t.tool_name}</span>
+              <span>{t.calls}</span>
+              <span style={{ color: t.errors ? AMBER : MUTED }}>{t.errors}</span>
+              <span style={{ color: t.verified ? GREEN : MUTED }}>{t.verified}</span>
+              <span style={{ color: t.contradicted ? AMBER : MUTED }}>{t.contradicted}</span>
+              <span style={{ color: t.tampered ? RED : MUTED }}>{t.tampered}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function LedgerView({ showFullHashes, onReconcile, proxyOnline }) {
   const [stats, setStats]       = useState({ total_receipts: 0, verified: 0, successful_calls: 0, tamper_alerts: 0, sessions: 0, open_sessions: 0, verified_sessions: 0 })
   const [displayStats, setDisplayStats] = useState({ total_receipts: 0, verified: 0, successful_calls: 0, tamper_alerts: 0 })
@@ -821,6 +866,8 @@ function LedgerView({ showFullHashes, onReconcile, proxyOnline }) {
           </div>
         ))}
       </div>
+
+      <ToolBreakdown />
 
       {/* table controls */}
       <div style={{ display: 'flex', gap: 10, marginBottom: 12, alignItems: 'center' }}>

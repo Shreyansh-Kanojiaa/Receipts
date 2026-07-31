@@ -30,6 +30,7 @@ from models import (
     SessionResponse,
     ToolCallRequest,
     ToolRecordRequest,
+    ToolStatsResponse,
     VerifyRequest,
     VerifyResponse,
     WhoamiResponse,
@@ -47,6 +48,7 @@ from database import (
     get_receipt_for_session,
     get_all_receipts,
     get_stats,
+    get_tool_stats,
     get_all_sessions,
     get_session,
     list_api_keys,
@@ -619,6 +621,12 @@ def whoami(_auth: dict = Depends(require_viewer)):
 @app.get("/stats")
 def get_statistics(_auth: dict = Depends(require_viewer)):
     return get_stats()
+
+
+@app.get("/stats/tools", response_model=list[ToolStatsResponse])
+def get_tool_statistics(_auth: dict = Depends(require_viewer)):
+    """Which tools an agent actually uses, and which of them draw bad verdicts."""
+    return get_tool_stats()
 
 
 # ── demo ──────────────────────────────────────────────────────────────────────

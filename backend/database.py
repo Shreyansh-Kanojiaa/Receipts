@@ -496,6 +496,24 @@ def record_alert_delivery(
         conn.commit()
 
 
+def get_tool_stats() -> list[dict]:
+    """Per-tool call counts, error counts, and verdict breakdown, busiest first."""
+    with get_connection() as conn:
+        rows = conn.execute("""
+            SELECT tool_name,
+                   COUNT(*)                                  AS calls,
+                   SUM(status = 'error')                     AS errors,
+                   SUM(verdict = 'VERIFIED')                 AS verified,
+                   SUM(verdict = 'CONTRADICTED')             AS contradicted,
+                   SUM(verdict = 'TAMPERED')                 AS tampered,
+                   MAX(timestamp)                            AS last_seen
+            FROM receipts
+            GROUP BY tool_name
+            ORDER BY calls DESC, tool_name ASC
+        """).fetchall()
+    return [dict(row) for row in rows]
+
+
 def get_alert_deliveries(limit: int = 50, rule_id: str | None = None) -> list[dict]:
     """Recent alert delivery attempts (sent and failed), newest first."""
     sql = """SELECT d.*, r.name AS rule_name, r.channel
