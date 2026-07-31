@@ -228,7 +228,7 @@ Supported upstream transports: `stdio`, `sse`, `streamable_http` (`http` is acce
 
 `${ENV_VAR}` references inside upstream configs are expanded from the process environment at runtime.
 
-Each proxy process uses one `mcp-<hex>` session ID.
+Each proxy process uses one `mcp-<hex>` session ID, and closes it on shutdown so the session is auto-verified immediately rather than after the backend's inactivity timeout.
 
 The real result is ALWAYS returned to the agent, even if receipting fails — a backend outage must not break the agent's tools. A 401 (misconfigured key) is logged loudly.
 

@@ -57,7 +57,7 @@ Receipts is an audit layer for AI tool use.
 ### MCP proxy
 
 - `receipts_mcp/server.py` — stdio MCP server entrypoint; connects upstreams via `ClientSessionGroup`, falls back to demo tools
-- `receipts_mcp/proxy.py` — upstream forwarding (`call_and_record`), receipting (`record_receipt`), tool namespacing (`<server>__<tool>`), result normalization
+- `receipts_mcp/proxy.py` — upstream forwarding (`call_and_record`), receipting (`record_receipt`), session close at shutdown (`close_session`), tool namespacing (`<server>__<tool>`), result normalization
 - `receipts_mcp/config.py` — `ProxySettings` (pydantic-settings), `load_upstreams()` with `${ENV_VAR}` expansion, transport support (stdio/sse/streamable_http)
 - `receipts_mcp/upstreams.json.example` — example upstream config (filesystem + github)
 - `receipts_mcp/__init__.py` — package marker
@@ -66,7 +66,11 @@ Receipts is an audit layer for AI tool use.
 ### Tests
 
 - `tests/test_verification.py` — verification logic, receipt-ID requirements, repeated tool calls, output mismatches, tampered signatures, cross-session rejection, tool name mismatch, all three demo modes, auto-verify (VERIFIED/TAMPERED/empty session), session timeout detection, explicit close endpoint, `/tools/record` signing, auth enforcement (401/403/200)
-- `tests/test_proxy.py` — real upstream via `tests/fixtures/mock_upstream.py`, proxy forwarding + receipting, namespacing, error recording
+- `tests/test_proxy.py` — real upstream via `tests/fixtures/mock_upstream.py`, proxy forwarding + receipting, namespacing, error recording, shutdown session close
+- `tests/test_export.py` — CSV/JSON ledger export (payload redaction, session filter, bad format)
+- `tests/test_integrity.py` — per-receipt integrity endpoint (intact, edited payload, swapped hash, 404)
+- `tests/test_deliveries.py` — alert delivery log (rule join, failures, deleted rules, route ordering)
+- `tests/test_tool_stats.py` — per-tool call/error/verdict aggregation
 - `tests/fixtures/mock_upstream.py` — minimal stdio MCP server exposing `echo` tool
 - `test_mcp.py` — smoke test against a live backend (receipting path, session visibility, auth)
 
@@ -140,9 +144,9 @@ docker compose up --build
   - `/tools/record` and `/tools/call`
   - `/verify`
   - `/sessions`, `/sessions/{id}`, `/sessions/{id}/close`, `/sessions/{id}/verify-claim`
-  - `/receipts/all`, `/receipts/{session_id}`
-  - `/stats`
-  - `/alerts`, `/alerts/{id}`, `/alerts/{id}/test`
+  - `/receipts/all`, `/receipts/{session_id}`, `/receipts/export`, `/receipts/{id}/integrity`
+  - `/stats`, `/stats/tools`
+  - `/alerts`, `/alerts/deliveries`, `/alerts/{id}`, `/alerts/{id}/test`
   - `/demo/run`
   - `/api-keys`, `/api-keys/{id}/revoke` (admin-only)
   - `/healthz` and `/readyz`
@@ -162,7 +166,7 @@ docker compose up --build
 - If no upstreams file exists, the proxy falls back to `write_file`, `http_fetch`, and `db_query`.
 - `receipts_mcp/upstreams.json` supports `stdio`, `sse`, and `streamable_http` transports.
 - `${ENV_VAR}` references inside upstream configs are expanded at runtime.
-- Each proxy process uses one `mcp-<hex>` session ID.
+- Each proxy process uses one `mcp-<hex>` session ID, closed via `/sessions/{id}/close` at shutdown so auto-verify runs immediately instead of after the inactivity sweep.
 - `record_receipt()` never raises — receipting is best-effort relative to returning the agent's result.
 - A 401/403 from the backend during receipting is logged as an error (misconfigured key) so it's not silently mistaken for a transient outage.
 - Upstream timeouts default to 60s (`TOOL_TIMEOUT_SECONDS`); backend POST timeout defaults to 5s (`RECORD_TIMEOUT_SECONDS`).

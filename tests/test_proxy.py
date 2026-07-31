@@ -22,7 +22,8 @@ sys.path.insert(0, str(ROOT))
 
 from receipts_mcp import proxy as proxy_module  # noqa: E402
 from receipts_mcp.proxy import (  # noqa: E402
-    namespacing_hook, call_and_record, normalize_result, record_receipt, log_receipt_summary,
+    namespacing_hook, call_and_record, close_session, normalize_result, record_receipt,
+    log_receipt_summary,
 )
 from receipts_mcp.config import ProxySettings  # noqa: E402
 
@@ -152,5 +153,56 @@ def test_record_receipt_gives_up_after_retry_and_summary_warns(caplog):
         with caplog.at_level("WARNING", logger="receipts.proxy"):
             log_receipt_summary()
         assert any("were not receipted" in r.message for r in caplog.records)
+
+    asyncio.run(run())
+
+
+def test_close_session_posts_close_at_shutdown():
+    async def run():
+        captured = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            captured["path"] = request.url.path
+            captured["auth"] = request.headers.get("authorization")
+            return httpx.Response(200, json={"session_id": "s", "status": "closed",
+                                             "receipt_count": 1, "auto_verify_scheduled": True})
+
+        settings = ProxySettings(receipts_url="http://backend", receipts_api_key="proxy-key")
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            await close_session(client, settings)
+
+        assert captured["path"] == f"/sessions/{proxy_module.SESSION_ID}/close"
+        assert captured["auth"] == "Bearer proxy-key"
+
+    asyncio.run(run())
+
+
+def test_close_session_survives_backend_outage(caplog):
+    """Shutdown must stay quiet-ish: a warning, never a traceback out of the proxy."""
+    async def run():
+        def handler(request: httpx.Request) -> httpx.Response:
+            raise httpx.ConnectError("connection refused", request=request)
+
+        settings = ProxySettings(receipts_url="http://backend")
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            with caplog.at_level("WARNING", logger="receipts.proxy"):
+                await close_session(client, settings)  # must not raise
+
+        assert any("could not close" in r.message for r in caplog.records)
+
+    asyncio.run(run())
+
+
+def test_close_session_ignores_404_for_empty_session(caplog):
+    async def run():
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(404, json={"detail": "Session not found"})
+
+        settings = ProxySettings(receipts_url="http://backend")
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            with caplog.at_level("WARNING", logger="receipts.proxy"):
+                await close_session(client, settings)
+
+        assert not caplog.records
 
     asyncio.run(run())

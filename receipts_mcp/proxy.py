@@ -132,6 +132,35 @@ async def record_receipt(
             return
 
 
+async def close_session(client: httpx.AsyncClient, settings: ProxySettings) -> None:
+    """Close this proxy's Receipts session at shutdown.
+
+    Without this the session sits open until the backend's inactivity sweep closes
+    it (INACTIVITY_TIMEOUT_SECONDS), which delays auto-verify by that long for every
+    agent session. Best-effort like receipting: a backend outage at shutdown must not
+    turn into a traceback on the agent's terminal. 404 means nothing was ever
+    recorded under this session ID, which is a normal quiet exit.
+    """
+    headers = {}
+    if settings.receipts_api_key:
+        headers["Authorization"] = f"Bearer {settings.receipts_api_key}"
+    try:
+        resp = await client.post(
+            f"{settings.receipts_url}/sessions/{SESSION_ID}/close",
+            headers=headers,
+            timeout=settings.record_timeout_seconds,
+        )
+        if resp.status_code == 404:
+            return
+        resp.raise_for_status()
+        logger.info("session closed", extra={"session_id": SESSION_ID})
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(
+            "could not close Receipts session — it will close on backend timeout",
+            extra={"session_id": SESSION_ID, "error": str(exc)},
+        )
+
+
 async def call_and_record(
     group: ClientSessionGroup,
     client: httpx.AsyncClient,

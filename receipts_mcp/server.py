@@ -23,7 +23,7 @@ from mcp.server.stdio import stdio_server
 from mcp.client.session_group import ClientSessionGroup
 
 from .config import ProxySettings, load_upstreams
-from .proxy import SESSION_ID, namespacing_hook, call_and_record, log_receipt_summary
+from .proxy import SESSION_ID, namespacing_hook, call_and_record, close_session, log_receipt_summary
 
 _UPSTREAM_RETRY_DELAY_SECONDS = 2.0
 
@@ -115,6 +115,7 @@ async def run_proxy() -> None:
                 await _serve(server)
             finally:
                 log_receipt_summary()
+                await close_session(client, settings)
             return
 
         # Real proxy: connect to every upstream and aggregate their tools.
@@ -160,6 +161,7 @@ async def run_proxy() -> None:
                 await _serve(server)
             finally:
                 log_receipt_summary()
+                await close_session(client, settings)
 
 
 async def _serve(server: Server) -> None:
