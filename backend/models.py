@@ -37,6 +37,21 @@ class ReceiptResponse(BaseModel):
     tool_output: dict[str, Any] | None = None
 
 
+class ReceiptIntegrityResponse(BaseModel):
+    """Signature-only integrity check on one stored receipt.
+
+    `integrity` is deliberately not one of the claim verdicts (VERIFIED /
+    CONTRADICTED / …): this says nothing about whether the agent's claim matched,
+    only whether the stored row is still the row that was signed.
+    """
+    receipt_id: str
+    session_id: str
+    tool_name: str
+    signature_valid: bool
+    content_valid: bool
+    integrity: Literal["INTACT", "TAMPERED"]
+
+
 class ClaimedOutput(BaseModel):
     receipt_id: str
     tool_name: str

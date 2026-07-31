@@ -122,6 +122,7 @@ Important ones:
 | `GET /receipts/all` | viewer | all receipts (paginated by limit) |
 | `GET /receipts/{session_id}` | viewer | receipts for a session |
 | `GET /receipts/export` | viewer | download the ledger as CSV or JSON (`?format=`, `?session_id=`, `?limit=`) |
+| `GET /receipts/{id}/integrity` | viewer | re-check one receipt's signature and payload hashes (read-only) |
 | `GET /stats` | viewer | aggregate receipt and session counts |
 | `GET /alerts` | viewer | list alert rules |
 | `POST /alerts` | proxy | create an alert rule |

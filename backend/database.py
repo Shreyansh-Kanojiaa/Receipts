@@ -258,6 +258,14 @@ def get_all_receipts(limit: int = 50) -> list[dict]:
     return [_deserialize(dict(row)) for row in rows]
 
 
+def get_receipt(receipt_id: str) -> dict | None:
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM receipts WHERE id = ?", (receipt_id,)
+        ).fetchone()
+    return _deserialize(dict(row)) if row else None
+
+
 def get_receipt_for_session(receipt_id: str, session_id: str) -> dict | None:
     with get_connection() as conn:
         row = conn.execute(

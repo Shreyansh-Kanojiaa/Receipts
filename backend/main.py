@@ -23,6 +23,7 @@ from models import (
     ClaimedOutput,
     CloseSessionResponse,
     DemoRunResponse,
+    ReceiptIntegrityResponse,
     ReceiptResponse,
     RevokeApiKeyResponse,
     SessionResponse,
@@ -39,6 +40,7 @@ from database import (
     get_alert_rules,
     init_db,
     insert_receipt,
+    get_receipt,
     get_receipts_for_session,
     get_receipt_for_session,
     get_all_receipts,
@@ -55,7 +57,7 @@ from database import (
     update_session_verdict,
 )
 from tools import execute_tool, TOOL_REGISTRY
-from signer import build_receipt
+from signer import build_receipt, verify_receipt_signature, verify_receipt_content
 from verifier import run_verify, derive_verdict
 from auto_verify import auto_verify
 from alerts import fire_alerts, build_alert_payload
@@ -264,6 +266,29 @@ def export_receipts(
         buf.getvalue(),
         media_type="text/csv",
         headers={"Content-Disposition": disposition},
+    )
+
+
+@app.get("/receipts/{receipt_id}/integrity", response_model=ReceiptIntegrityResponse)
+def check_receipt_integrity(receipt_id: str, _auth: dict = Depends(require_viewer)):
+    """Re-check one stored receipt against its own signature and payload hashes.
+
+    Read-only: it never writes a verdict, because integrity is not a claim verdict —
+    an INTACT receipt can still belong to a CONTRADICTED session.
+    """
+    receipt = get_receipt(receipt_id)
+    if receipt is None:
+        raise HTTPException(status_code=404, detail=f"Receipt not found: {receipt_id}")
+
+    signature_valid = verify_receipt_signature(receipt)
+    content_valid   = verify_receipt_content(receipt)
+    return ReceiptIntegrityResponse(
+        receipt_id=receipt["id"],
+        session_id=receipt["session_id"],
+        tool_name=receipt["tool_name"],
+        signature_valid=signature_valid,
+        content_valid=content_valid,
+        integrity="INTACT" if (signature_valid and content_valid) else "TAMPERED",
     )
 
 

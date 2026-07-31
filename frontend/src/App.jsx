@@ -455,6 +455,7 @@ function verdictLabel(v) {
 }
 
 function LedgerRow({ r, expanded, onToggle, isNew, showFullHashes, onReconcile, sessionPill }) {
+  const [integrity, setIntegrity] = useState(null)  // null | 'checking' | response
   const borderColor =
     r.verdict === 'VERIFIED'     ? GREEN :
     r.verdict === 'CONTRADICTED' ? AMBER :
@@ -558,10 +559,37 @@ function LedgerRow({ r, expanded, onToggle, isNew, showFullHashes, onReconcile, 
               <span style={{ color: MUTED, fontFamily: MONO, fontSize: 11 }}>signature</span>
               <span style={{ fontFamily: MONO, fontSize: 11, color: TEXT, wordBreak: 'break-all', lineHeight: 1.5 }}>{r.hmac_signature}</span>
               <span style={{ color: MUTED, fontFamily: MONO, fontSize: 11 }}>sig_valid</span>
-              <span style={{ fontFamily: MONO, fontSize: 11, color: r.signature_valid !== false ? GREEN : RED }}>
-                {r.signature_valid !== false ? 'Signature Valid' : 'Signature Invalid'}
+              <span style={{ fontFamily: MONO, fontSize: 11, color: !integrity || integrity === 'checking' ? DIM : integrity.integrity === 'INTACT' ? GREEN : RED }}>
+                {integrity === 'checking'
+                  ? 'Checking...'
+                  : integrity
+                  ? (integrity.integrity === 'INTACT'
+                      ? 'Signature Valid'
+                      : `Signature Invalid (sig=${integrity.signature_valid}, payload=${integrity.content_valid})`)
+                  : 'Not checked'}
               </span>
             </div>
+            <button
+              onClick={async e => {
+                e.stopPropagation()
+                setIntegrity('checking')
+                try {
+                  const res = await apiFetch(`/receipts/${r.id}/integrity`)
+                  setIntegrity(res.ok ? await res.json() : { integrity: 'TAMPERED', signature_valid: false, content_valid: false })
+                } catch {
+                  setIntegrity(null)
+                }
+              }}
+              style={{
+                marginTop: 12, padding: '4px 12px', background: 'transparent',
+                border: `1px solid ${BORDER2}`, borderRadius: 2, color: DIM,
+                fontFamily: MONO, fontSize: 10, letterSpacing: '0.08em', cursor: 'pointer',
+              }}
+              onMouseEnter={e => { e.currentTarget.style.borderColor = BLUE; e.currentTarget.style.color = TEXT }}
+              onMouseLeave={e => { e.currentTarget.style.borderColor = BORDER2; e.currentTarget.style.color = DIM }}
+            >
+              CHECK_INTEGRITY
+            </button>
           </div>
 
           {/* right: payloads */}
