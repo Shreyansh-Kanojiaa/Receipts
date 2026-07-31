@@ -1943,7 +1943,9 @@ function DeliveryLog() {
     }
   }, [])
 
-  useEffect(() => { load() }, [load])
+  useEffect(() => {
+    queueMicrotask(() => { load() })
+  }, [load])
 
   return (
     <div style={{ marginTop: 28 }}>
