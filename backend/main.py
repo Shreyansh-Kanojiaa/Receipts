@@ -561,7 +561,10 @@ def update_alert(rule_id: str, req: AlertRuleUpdate, _auth: dict = Depends(requi
     if req.config is not None:
         kwargs["config"] = json.dumps(req.config)
     updated = update_alert_rule(rule_id, **kwargs)
-    return _deserialize_rule(updated)
+    # Redacted, unlike POST /alerts: the creator there is only handed back the config
+    # it just sent, but a PATCH of e.g. {"enabled": false} would otherwise echo stored
+    # smtp_pass / webhook URLs the caller never supplied.
+    return _redact_rule(_deserialize_rule(updated))
 
 
 @app.delete("/alerts/{rule_id}", status_code=204)

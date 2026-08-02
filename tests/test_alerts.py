@@ -364,3 +364,34 @@ def test_missing_receipt_alerts_as_unverified(isolated_database, monkeypatch):
     assert resp.status_code == 200
     assert resp.json()["verdicts"][0]["reason"] == "receipt_not_found"
     assert [a["verdict"] for a in fired] == ["UNVERIFIED"]
+
+
+def test_patch_alert_does_not_echo_stored_secrets(isolated_database):
+    """A PATCH that never sends the config must not hand it back.
+
+    POST /alerts deliberately echoes the config the caller just supplied; PATCH
+    has no such excuse -- toggling `enabled` would leak the stored smtp_pass.
+    """
+    from fastapi.testclient import TestClient
+    headers = _proxy_headers("proxy-patch-redact")
+    with TestClient(main.app) as client:
+        created = client.post(
+            "/alerts",
+            json={
+                "name": "email-rule", "trigger": "ANY", "channel": "email",
+                "config": {
+                    "smtp_host": "smtp.test", "smtp_port": 587,
+                    "smtp_user": "bot@test", "smtp_pass": "topsecret",
+                    "to": "oncall@test",
+                },
+            },
+            headers=headers,
+        ).json()
+
+        patched = client.patch(
+            f"/alerts/{created['id']}", json={"enabled": False}, headers=headers
+        )
+        assert patched.status_code == 200
+        assert patched.json()["enabled"] is False
+        assert patched.json()["config"]["smtp_pass"] != "topsecret"
+        assert patched.json()["config"]["smtp_user"] != "bot@test"
