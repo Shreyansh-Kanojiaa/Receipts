@@ -444,13 +444,22 @@ def _redact_rule(rule: dict) -> dict:
 
 
 def _verdict_str(v) -> str:
-    """Map a VerifyVerdict object to its string verdict."""
+    """Map a VerifyVerdict object to its string verdict.
+
+    Must agree with verifier.derive_verdict: signature_valid is None means the
+    claimed receipt was never recorded, so there is no stored output to
+    contradict — that is UNVERIFIED, not CONTRADICTED. Calling it CONTRADICTED
+    here made alert rules with trigger='UNVERIFIED' unreachable for the exact
+    case they exist for (an agent claiming tool calls it never made).
+    """
     if v is None:
         return "UNVERIFIED"
     if v.signature_valid is False:
         return "TAMPERED"
     if v.verified:
         return "VERIFIED"
+    if v.signature_valid is None:
+        return "UNVERIFIED"
     return "CONTRADICTED"
 
 

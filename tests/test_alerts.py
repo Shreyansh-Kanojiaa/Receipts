@@ -325,3 +325,42 @@ def test_delete_alert_then_404(isolated_database):
         ).json()
         assert client.delete(f"/alerts/{created['id']}", headers=headers).status_code == 204
         assert client.delete(f"/alerts/{created['id']}", headers=headers).status_code == 404
+
+
+def test_missing_receipt_alerts_as_unverified(isolated_database, monkeypatch):
+    """A claim whose receipt was never recorded must alert as UNVERIFIED.
+
+    _verdict_str has to agree with verifier.derive_verdict here: there is no
+    stored output to contradict, so an 'UNVERIFIED' alert rule is the one that
+    should fire for the lying-agent case.
+    """
+    from fastapi.testclient import TestClient
+    headers = _proxy_headers("proxy-unv")
+    fired = []
+
+    with TestClient(main.app) as client:
+        client.post(
+            "/alerts",
+            json={
+                "name": "unverified-only", "trigger": "UNVERIFIED",
+                "channel": "webhook", "config": {"url": "http://example.test/hook"},
+            },
+            headers=headers,
+        )
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            fired.append(json.loads(request.content))
+            return httpx.Response(200)
+
+        monkeypatch.setattr(alerts.httpx, "AsyncClient", _fake_async_client(handler))
+        resp = client.post("/verify", json={
+            "session_id": "sess-ghost",
+            "claimed_outputs": [
+                {"receipt_id": "never-recorded", "tool_name": "write_file",
+                 "output": {"status": "written"}},
+            ],
+        }, headers=headers)
+
+    assert resp.status_code == 200
+    assert resp.json()["verdicts"][0]["reason"] == "receipt_not_found"
+    assert [a["verdict"] for a in fired] == ["UNVERIFIED"]
