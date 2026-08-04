@@ -83,6 +83,12 @@ body { margin: 0; background: var(--bg); color: var(--text); }
   to   { transform: rotate(360deg); }
 }
 
+/* ── focus ring ──────────────────────────────────────────────────────────── */
+:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+
 /* ── reduced motion ──────────────────────────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

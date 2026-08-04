@@ -884,7 +884,6 @@ function LedgerView({ showFullHashes, onReconcile, proxyOnline }) {
             color: TEXT,
             fontFamily: MONO,
             fontSize: 12,
-            outline: 'none',
           }}
         />
         <select
@@ -2048,7 +2047,7 @@ function AlertsView() {
           style={{
             padding: '7px 10px', background: SURF2,
             border: `1px solid ${BORDER}`, borderRadius: 3,
-            color: TEXT, fontFamily: MONO, fontSize: 12, outline: 'none',
+            color: TEXT, fontFamily: MONO, fontSize: 12,
           }}
         />
       </div>
@@ -2286,7 +2285,7 @@ function AlertsView() {
                     style={{
                       padding: '7px 10px', background: SURF2,
                       border: `1px solid ${BORDER}`, borderRadius: 3,
-                      color: TEXT, fontFamily: MONO, fontSize: 12, outline: 'none',
+                      color: TEXT, fontFamily: MONO, fontSize: 12,
                     }}
                   />
                 </div>
@@ -2804,14 +2803,14 @@ function ApiKeysSection() {
             <label style={{ fontFamily: MONO, fontSize: 10, color: DIM }}>LABEL</label>
             <input
               value={label} onChange={e => setLabel(e.target.value)} placeholder="e.g. ci-runner"
-              style={{ padding: '6px 8px', background: SURF2, border: `1px solid ${BORDER}`, borderRadius: 2, color: TEXT, fontFamily: MONO, fontSize: 12, outline: 'none' }}
+              style={{ padding: '6px 8px', background: SURF2, border: `1px solid ${BORDER}`, borderRadius: 2, color: TEXT, fontFamily: MONO, fontSize: 12 }}
             />
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <label style={{ fontFamily: MONO, fontSize: 10, color: DIM }}>ROLE</label>
             <select
               value={role} onChange={e => setRole(e.target.value)}
-              style={{ padding: '6px 8px', background: SURF2, border: `1px solid ${BORDER}`, borderRadius: 2, color: TEXT, fontFamily: MONO, fontSize: 12, outline: 'none' }}
+              style={{ padding: '6px 8px', background: SURF2, border: `1px solid ${BORDER}`, borderRadius: 2, color: TEXT, fontFamily: MONO, fontSize: 12 }}
             >
               <option value="viewer">viewer</option>
               <option value="proxy">proxy</option>
