@@ -454,6 +454,11 @@ function verdictLabel(v) {
   return v
 }
 
+// Shared by the ledger header and its rows so the two never drift apart.
+// Tool names arrive namespaced (`<server>__<tool>`) and hashes are long, so
+// those columns flex instead of clipping at a fixed width.
+const LEDGER_COLS = '96px minmax(130px,1fr) minmax(140px,1fr) minmax(150px,1.3fr) 110px'
+
 function LedgerRow({ r, expanded, onToggle, isNew, showFullHashes, onReconcile, sessionPill }) {
   const [integrity, setIntegrity] = useState(null)  // null | 'checking' | response
   const borderColor =
@@ -476,7 +481,7 @@ function LedgerRow({ r, expanded, onToggle, isNew, showFullHashes, onReconcile, 
         onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle() } }}
         style={{
           display: 'grid',
-          gridTemplateColumns: '110px 110px 110px 160px 110px',
+          gridTemplateColumns: LEDGER_COLS,
           gap: 12,
           padding: '10px 16px',
           borderBottom: `1px solid ${BORDER}`,
@@ -520,8 +525,10 @@ function LedgerRow({ r, expanded, onToggle, isNew, showFullHashes, onReconcile, 
             </span>
           )}
         </span>
-        <span style={{ fontFamily: MONO, color: TEXT, fontSize: 11 }}>{r.tool_name}</span>
-        <span style={{ fontFamily: MONO, color: MUTED, fontSize: 11 }}>
+        <span style={{ fontFamily: MONO, color: TEXT, fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.tool_name}>
+          {r.tool_name}
+        </span>
+        <span style={{ fontFamily: MONO, color: MUTED, fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.input_hash}>
           {showFullHashes ? r.input_hash : truncHex(r.input_hash)}
         </span>
         <span>
@@ -944,14 +951,18 @@ function LedgerView({ showFullHashes, onReconcile, proxyOnline }) {
         </div>
       )}
 
-      {/* table */}
-      <div style={{ border: `1px solid ${BORDER}`, borderRadius: 2, overflow: 'hidden' }}>
+      {/* table — `clip` rather than `hidden` so it isn't a scroll container and
+          the header below can stick to the page scroll */}
+      <div style={{ border: `1px solid ${BORDER}`, borderRadius: 2, overflow: 'clip' }}>
         {/* header */}
         <div style={{
           display: 'grid',
-          gridTemplateColumns: '110px 110px 110px 160px 110px',
+          gridTemplateColumns: LEDGER_COLS,
           gap: 12,
           padding: '8px 16px',
+          position: 'sticky',
+          top: 48,  // clears the fixed app header
+          zIndex: 5,
           background: SURF2,
           borderBottom: `1px solid ${BORDER}`,
           fontSize: 10,
