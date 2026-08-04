@@ -712,6 +712,7 @@ function LedgerView({ showFullHashes, onReconcile, proxyOnline }) {
   const [autoRefresh, setAutoRefresh]     = useState(true)
   const [offline, setOffline]   = useState(false)
   const [offlineDismissed, setOfflineDismissed] = useState(false)
+  const [loaded, setLoaded]     = useState(false)
   const prevIdsRef   = useRef(new Set())
   const hasCountedRef = useRef(false)
 
@@ -780,6 +781,8 @@ function LedgerView({ showFullHashes, onReconcile, proxyOnline }) {
       }
     } catch {
       setOffline(true)
+    } finally {
+      setLoaded(true)
     }
   }, [fetchLimit])
 
@@ -978,7 +981,11 @@ function LedgerView({ showFullHashes, onReconcile, proxyOnline }) {
           <span>VERDICT</span>
         </div>
 
-        {filtered.length === 0 ? (
+        {!loaded ? (
+          [0, 1, 2].map(i => (
+            <div key={i} className="skeleton-row" style={{ height: 41, borderBottom: `1px solid ${BORDER}`, animationDelay: `${i * 0.15}s` }} />
+          ))
+        ) : filtered.length === 0 ? (
           <div style={{
             padding: '48px 0',
             textAlign: 'center',
