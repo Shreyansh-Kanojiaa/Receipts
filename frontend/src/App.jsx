@@ -88,6 +88,34 @@ function Pill({ color, bg, children, animate }) {
   )
 }
 
+// Click-to-copy value. Audit work means constantly moving session IDs and
+// hashes into greps and the reconciliation box; hand-selecting 64 hex chars
+// out of a table row is the worst part of that.
+function CopyValue({ value, style }) {
+  const [copied, setCopied] = useState(false)
+  const copy = e => {
+    e.stopPropagation()
+    // Only flag success — clipboard access is denied over plain http.
+    navigator.clipboard?.writeText(value).then(
+      () => { setCopied(true); setTimeout(() => setCopied(false), 1200) },
+      () => {},
+    )
+  }
+  return (
+    <span
+      role="button"
+      tabIndex={0}
+      title="Click to copy"
+      onClick={copy}
+      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); copy(e) } }}
+      style={{ cursor: 'pointer', ...style }}
+    >
+      {value}
+      {copied && <span style={{ color: GREEN, marginLeft: 6, fontSize: 10 }}>COPIED</span>}
+    </span>
+  )
+}
+
 function Dot({ color }) {
   return (
     <span style={{
@@ -560,11 +588,11 @@ function LedgerRow({ r, expanded, onToggle, isNew, showFullHashes, onReconcile, 
               ].map(([k, v]) => (
                 <Fragment key={k}>
                   <span style={{ color: MUTED, fontFamily: MONO, fontSize: 11 }}>{k}</span>
-                  <span style={{ fontFamily: MONO, fontSize: 11, color: TEXT, wordBreak: 'break-all' }}>{v}</span>
+                  <CopyValue value={v} style={{ fontFamily: MONO, fontSize: 11, color: TEXT, wordBreak: 'break-all' }} />
                 </Fragment>
               ))}
               <span style={{ color: MUTED, fontFamily: MONO, fontSize: 11 }}>signature</span>
-              <span style={{ fontFamily: MONO, fontSize: 11, color: TEXT, wordBreak: 'break-all', lineHeight: 1.5 }}>{r.hmac_signature}</span>
+              <CopyValue value={r.hmac_signature} style={{ fontFamily: MONO, fontSize: 11, color: TEXT, wordBreak: 'break-all', lineHeight: 1.5 }} />
               <span style={{ color: MUTED, fontFamily: MONO, fontSize: 11 }}>sig_valid</span>
               <span style={{ fontFamily: MONO, fontSize: 11, color: !integrity || integrity === 'checking' ? DIM : integrity.integrity === 'INTACT' ? GREEN : RED }}>
                 {integrity === 'checking'
