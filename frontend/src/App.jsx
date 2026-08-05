@@ -1635,6 +1635,9 @@ function ReconciliationView({ initialSession, onClearInitial }) {
       else if (vs.every(v => v.verified))                  verdict = 'VERIFIED'
       else if (vs.some(v => v.reason === 'receipt_not_found')) verdict = 'UNVERIFIED'
       else                                                 verdict = 'CONTRADICTED'
+      // Receipts the claim omitted: the backend already escalated the stored
+      // session verdict for these, so mirror it here.
+      if (verdict === 'VERIFIED' && verData.unclaimed_receipt_ids?.length) verdict = 'CONTRADICTED'
 
       const verdictMap = {}
       vs.forEach(v => { verdictMap[v.receipt_id] = v })

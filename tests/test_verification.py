@@ -634,3 +634,24 @@ def test_list_limits_are_clamped(isolated_database):
             assert client.get(f"{path}?limit=0", headers=headers).status_code == 422, path
             assert client.get(f"{path}?limit=999999", headers=headers).status_code == 422, path
             assert client.get(f"{path}?limit=10", headers=headers).status_code == 200, path
+
+
+def test_verify_claim_flags_omitted_receipts(isolated_database):
+    """An agent that reports only some of the tool calls it made has not told the
+    truth about the session, even if every reported call matches its receipt."""
+    r1 = call_write_file("omit-sess", "one")
+    call_write_file("omit-sess", "two")  # recorded but never claimed
+
+    resp = main.verify_claim(
+        "omit-sess",
+        VerifyRequest(
+            session_id="omit-sess",
+            claimed_outputs=[ClaimedOutput(
+                receipt_id=r1["id"], tool_name="write_file", output=r1["tool_output"],
+            )],
+        ),
+        background_tasks=None,
+    )
+    assert len(resp.unclaimed_receipt_ids) == 1
+    assert all(v.verified for v in resp.verdicts)
+    assert database.get_session("omit-sess")["auto_verdict"] == "CONTRADICTED"

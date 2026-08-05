@@ -400,6 +400,18 @@ def verify_claim(
     verdicts = run_verify(session_id, req.claimed_outputs)
     verdict  = derive_verdict(verdicts)
 
+    # A full claim is supposed to be the agent's complete report. Receipts the
+    # ledger holds but the claim never mentions are hidden tool calls — the claim
+    # is wrong by omission even when every claim it *does* make checks out.
+    claimed_ids = {c.receipt_id for c in req.claimed_outputs}
+    unclaimed = [r["id"] for r in get_receipts_for_session(session_id) if r["id"] not in claimed_ids]
+    if unclaimed and verdict == "VERIFIED":
+        verdict = "CONTRADICTED"
+        logger.warning(
+            "claim omits recorded receipts",
+            extra={"session_id": session_id, "unclaimed_count": len(unclaimed)},
+        )
+
     now = datetime.now(timezone.utc).isoformat()
     verdicts_json = json.dumps([v.model_dump() for v in verdicts])
     update_session_verdict(session_id, verdict, now, scope="full_claim", verdicts_json=verdicts_json)
@@ -410,7 +422,9 @@ def verify_claim(
             receipt = _receipt_for_alert(v_obj.receipt_id, session_id, v_obj.tool_name, v_obj)
             background_tasks.add_task(fire_alerts, r_verdict, session_id, receipt)
 
-    return VerifyResponse(session_id=session_id, verdicts=verdicts)
+    return VerifyResponse(
+        session_id=session_id, verdicts=verdicts, unclaimed_receipt_ids=unclaimed
+    )
 
 
 # ── alerts ────────────────────────────────────────────────────────────────────

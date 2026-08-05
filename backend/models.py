@@ -76,6 +76,10 @@ class VerifyVerdict(BaseModel):
 class VerifyResponse(BaseModel):
     session_id: str
     verdicts: list[VerifyVerdict]
+    # Receipts stored for the session that the claim never mentioned. Only
+    # populated by full-claim reconciliation, where the claim is meant to be
+    # the agent's complete report.
+    unclaimed_receipt_ids: list[str] = []
 
 
 class DemoRunResponse(BaseModel):

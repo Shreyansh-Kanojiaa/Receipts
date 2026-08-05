@@ -147,6 +147,8 @@ Verification has two scopes:
 - **`signature_only`** — automatic on session close or 30-second inactivity sweep. Checks receipt HMAC integrity only. Can detect `TAMPERED` but cannot tell whether the agent lied about the tool output.
 - **`full_claim`** — manual reconciliation or `/demo/run`. Compares agent claims against stored receipts and can return `VERIFIED`, `CONTRADICTED`, `UNVERIFIED`, or `TAMPERED`.
 
+A `full_claim` claim is also checked for completeness: any receipt stored for the session that the claim never mentions is returned in `unclaimed_receipt_ids`, and a claim that would otherwise be `VERIFIED` becomes `CONTRADICTED` — an agent that hides tool calls it made has not reported the session truthfully.
+
 A `full_claim` verdict is never overwritten by a later `signature_only` sweep. The `verify-claim` endpoint has a guard: if a full_claim verdict already exists, it returns the stored verdict instead of re-running (which would use stored receipts as the claim source and always collapse to VERIFIED). Pass `?force=true` to override this guard.
 
 Sessions are auto-closed by a background timeout loop (configurable via `INACTIVITY_TIMEOUT_SECONDS`). Closed sessions are then auto-verified, and the dashboard labels signature-only verdicts as such.

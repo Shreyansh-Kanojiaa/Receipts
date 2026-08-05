@@ -17,6 +17,7 @@ Receipts is an audit layer for AI tool use.
 - `/tools/record` is the production receipting path. It signs already executed calls.
 - `/tools/call` is demo-only mock execution and is gated by `ENABLE_DEMO_TOOLS`.
 - `signature_only` and `full_claim` are different scopes. Do not overwrite a richer `full_claim` verdict with a later signature-only sweep.
+- A `full_claim` claim must be complete. `verify-claim` escalates VERIFIED to CONTRADICTED when the session holds receipts the claim never mentioned, and returns them as `unclaimed_receipt_ids`.
 - The `verify-claim` endpoint guards against circular re-verification: if a `full_claim` verdict already exists, it returns the stored verdict rather than re-running (re-running uses stored receipts as the claim source, which always collapses to VERIFIED). Pass `?force=true` to override.
 - The dashboard is a SPA with no router. Views live in `frontend/src/App.jsx`.
 - The frontend bundle must not ship backend secrets. In production nginx injects the proxy key header.
