@@ -614,3 +614,23 @@ def test_api_key_mint_and_whoami(isolated_database):
         assert who.status_code == 200
         assert who.json()["id"] == body["id"]
         assert who.json()["role"] == "proxy"
+
+
+def test_list_limits_are_clamped(isolated_database):
+    """SQLite treats a negative LIMIT as unlimited — a caller must not be able to
+    ask for the whole table (or a 0-row page) through ?limit=."""
+    from datetime import datetime, timezone
+    from fastapi.testclient import TestClient
+    import auth
+
+    database.insert_api_key(
+        id="kv", key_hash=auth.hash_key("viewer-key"), label="t",
+        role="viewer", created_at=datetime.now(timezone.utc).isoformat(),
+    )
+    headers = {"Authorization": "Bearer viewer-key"}
+    with TestClient(main.app) as client:
+        for path in ("/receipts/all", "/sessions", "/alerts/deliveries", "/receipts/export"):
+            assert client.get(f"{path}?limit=-1", headers=headers).status_code == 422, path
+            assert client.get(f"{path}?limit=0", headers=headers).status_code == 422, path
+            assert client.get(f"{path}?limit=999999", headers=headers).status_code == 422, path
+            assert client.get(f"{path}?limit=10", headers=headers).status_code == 200, path

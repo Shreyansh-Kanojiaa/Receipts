@@ -4,8 +4,9 @@ import io
 import json
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from typing import Annotated
 
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from slowapi import Limiter, _rate_limit_exceeded_handler
@@ -226,10 +227,15 @@ def call_tool(req: ToolCallRequest, _auth: dict = Depends(require_proxy)):
     )
 
 
+# SQLite reads a negative LIMIT as "no limit", so an unclamped ?limit=-1 would
+# dump the whole table in one response. Bound every paginated list endpoint.
+_Limit = Annotated[int, Query(ge=1, le=1000)]
+
+
 # ── receipts ──────────────────────────────────────────────────────────────────
 
 @app.get("/receipts/all", response_model=list[ReceiptResponse])
-def list_all_receipts(limit: int = 50, _auth: dict = Depends(require_viewer)):
+def list_all_receipts(limit: _Limit = 50, _auth: dict = Depends(require_viewer)):
     return get_all_receipts(limit)
 
 
@@ -243,7 +249,7 @@ _EXPORT_COLUMNS = [
 def export_receipts(
     format: str = "csv",
     session_id: str | None = None,
-    limit: int = 1000,
+    limit: Annotated[int, Query(ge=1, le=10000)] = 1000,
     _auth: dict = Depends(require_viewer),
 ):
     """Export the ledger for offline audit. Hash/signature columns only — the raw
@@ -318,7 +324,7 @@ def verify(req: VerifyRequest, background_tasks: BackgroundTasks = None, _auth: 
 # ── sessions ──────────────────────────────────────────────────────────────────
 
 @app.get("/sessions", response_model=list[SessionResponse])
-def list_sessions(limit: int = 50, _auth: dict = Depends(require_viewer)):
+def list_sessions(limit: _Limit = 50, _auth: dict = Depends(require_viewer)):
     return get_all_sessions(limit)
 
 
@@ -519,7 +525,7 @@ def create_alert(req: AlertRuleCreate, _auth: dict = Depends(require_proxy)):
 
 @app.get("/alerts/deliveries", response_model=list[AlertDeliveryResponse])
 def list_alert_deliveries(
-    limit: int = 50,
+    limit: _Limit = 50,
     rule_id: str | None = None,
     _auth: dict = Depends(require_viewer),
 ):
