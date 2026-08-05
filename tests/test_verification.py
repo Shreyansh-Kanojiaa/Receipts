@@ -655,3 +655,31 @@ def test_verify_claim_flags_omitted_receipts(isolated_database):
     assert len(resp.unclaimed_receipt_ids) == 1
     assert all(v.verified for v in resp.verdicts)
     assert database.get_session("omit-sess")["auto_verdict"] == "CONTRADICTED"
+
+
+def test_timeout_sweep_continues_past_a_failing_session(isolated_database, monkeypatch):
+    """One session that blows up mid-sweep must not strand every session behind it."""
+    call_write_file("sweep-bad", "x")   # swept first (older row)
+    call_write_file("sweep-good", "y")
+    old_time = (datetime.now(timezone.utc) - timedelta(seconds=60)).isoformat()
+    with database.get_connection() as conn:
+        conn.execute("UPDATE sessions SET last_activity = ?", (old_time,))
+        conn.commit()
+
+    real_close = main.close_session
+
+    def flaky_close(session_id):
+        if session_id == "sweep-bad":
+            raise RuntimeError("boom")
+        return real_close(session_id)
+
+    monkeypatch.setattr(main, "close_session", flaky_close)
+    monkeypatch.setattr(main.settings, "checker_interval_seconds", 0)
+
+    async def one_tick():
+        task = asyncio.create_task(main.timeout_checker_loop())
+        await asyncio.sleep(0.05)
+        task.cancel()
+
+    asyncio.run(one_tick())
+    assert database.get_session("sweep-good")["auto_verdict"] == "VERIFIED"

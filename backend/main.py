@@ -80,8 +80,15 @@ async def timeout_checker_loop() -> None:
         await asyncio.sleep(settings.checker_interval_seconds)
         try:
             stale = get_open_sessions_older_than(settings.inactivity_timeout_seconds)
-            for session in stale:
-                sid = session["session_id"]
+        except Exception:
+            logger.exception("timeout checker error")
+            continue
+
+        for session in stale:
+            sid = session["session_id"]
+            # Per session: one session that fails to close or verify (a bad row, an
+            # alert delivery blowing up) must not strand the rest of the sweep.
+            try:
                 row = close_session(sid)
                 count = row["receipt_count"] if row else None
                 logger.info(
@@ -89,8 +96,8 @@ async def timeout_checker_loop() -> None:
                     extra={"session_id": sid, "receipt_count": count},
                 )
                 await auto_verify(sid)
-        except Exception:
-            logger.exception("timeout checker error")
+            except Exception:
+                logger.exception("timeout sweep failed for session", extra={"session_id": sid})
 
 
 @asynccontextmanager
