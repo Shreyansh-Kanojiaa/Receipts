@@ -840,21 +840,20 @@ function LedgerView({ showFullHashes, onReconcile, proxyOnline }) {
     return true
   })
 
-  // Downloads through apiFetch rather than a plain <a href> so the viewer key
-  // header is attached in dev (in prod nginx injects it).
-  async function exportCsv() {
-    try {
-      const res = await apiFetch(`/receipts/export?format=csv&limit=${fetchLimit}`)
-      if (!res.ok) throw new Error(`${res.status}`)
-      const url = URL.createObjectURL(await res.blob())
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `receipts-${new Date().toISOString().slice(0, 19).replace(/[:-]/g, '')}.csv`
-      a.click()
-      URL.revokeObjectURL(url)
-    } catch {
-      setOffline(true)
-    }
+  // Exports exactly the rows on screen, filters included — pulling the server-side
+  // export instead would silently hand back the unfiltered window. Same columns as
+  // GET /receipts/export: hashes and signatures only, never the raw payloads.
+  function exportCsv() {
+    const cols = ['id', 'session_id', 'tool_name', 'timestamp',
+                  'input_hash', 'output_hash', 'status', 'verdict', 'hmac_signature']
+    const cell = v => (v == null ? '' : `"${String(v).replace(/"/g, '""')}"`)
+    const csv = [cols.join(','), ...filtered.map(r => cols.map(c => cell(r[c])).join(','))].join('\n')
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `receipts-${new Date().toISOString().slice(0, 19).replace(/[:-]/g, '')}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
   }
 
   const pendingSessions = stats.sessions - stats.verified_sessions - stats.open_sessions
@@ -966,7 +965,7 @@ function LedgerView({ showFullHashes, onReconcile, proxyOnline }) {
         </label>
         <button
           onClick={exportCsv}
-          title="Download the current fetch window as CSV"
+          title="Download the filtered rows as CSV"
           style={{ padding: '7px 12px', background: SURF, border: `1px solid ${BORDER2}`, borderRadius: 3, color: MUTED, fontFamily: MONO, fontSize: 11, letterSpacing: '0.06em', cursor: 'pointer' }}
         >
           EXPORT CSV
