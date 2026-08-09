@@ -1,0 +1,109 @@
+{
+  "_comment": "Test vectors for docs/RECEIPT_FORMAT.md. The private key seed is bytes(range(32)) and exists only to make these reproducible \u2014 it is not secret and must never sign anything real.",
+  "schema_version": 2,
+  "private_key_seed_b64": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+  "public_key_b64": "A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=",
+  "key_id": "56475aa75463474c",
+  "canonical_examples": [
+    {
+      "description": "canonical bytes of the signed region of receipt seq=1",
+      "input": {
+        "schema_version": 2,
+        "id": "00000000-0000-4000-8000-000000000001",
+        "session_id": "mcp-000000000001",
+        "seq": 1,
+        "prev_hash": "26df1fbe297866528bd5d45e0ab8d612a7a7cb0f09599e86e8887ca685c375a7",
+        "tool_name": "write_file",
+        "timestamp": "2026-01-01T00:00:01+00:00",
+        "input_hash": "4384d0b7ea0b67ddd6163eed6eaa53b01de013406d3ead7e955745ec4fea4e3e",
+        "output_hash": "9d36154060bb594c9dc79524081a4ff48c86c8019a4aee2bd97d05e2d02d2672",
+        "status": "success",
+        "key_id": "56475aa75463474c",
+        "sig_alg": "ed25519"
+      },
+      "canonical": "{\"id\":\"00000000-0000-4000-8000-000000000001\",\"input_hash\":\"4384d0b7ea0b67ddd6163eed6eaa53b01de013406d3ead7e955745ec4fea4e3e\",\"key_id\":\"56475aa75463474c\",\"output_hash\":\"9d36154060bb594c9dc79524081a4ff48c86c8019a4aee2bd97d05e2d02d2672\",\"prev_hash\":\"26df1fbe297866528bd5d45e0ab8d612a7a7cb0f09599e86e8887ca685c375a7\",\"schema_version\":2,\"seq\":1,\"session_id\":\"mcp-000000000001\",\"sig_alg\":\"ed25519\",\"status\":\"success\",\"timestamp\":\"2026-01-01T00:00:01+00:00\",\"tool_name\":\"write_file\"}"
+    }
+  ],
+  "payloads": {
+    "00000000-0000-4000-8000-000000000001": {
+      "tool_input": {
+        "path": "/data/customer_42.json",
+        "content": "updated address"
+      },
+      "tool_output": {
+        "status": "written",
+        "bytes_written": 15
+      }
+    },
+    "00000000-0000-4000-8000-000000000002": {
+      "tool_input": {
+        "method": "POST",
+        "url": "https://email.service/send"
+      },
+      "tool_output": {
+        "status": 200,
+        "body": "queued"
+      }
+    }
+  },
+  "genesis": {
+    "schema_version": 2,
+    "kind": "genesis",
+    "session_id": "mcp-000000000001",
+    "seq": 0,
+    "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "timestamp": "2026-01-01T00:00:00+00:00",
+    "receipt_count": 0,
+    "key_id": "56475aa75463474c",
+    "sig_alg": "ed25519",
+    "signature": "1lelUk2Y/Svo0vygCRAx5KX+n7qPjk1E6C6fBw+xDCsmdSRJnfe0i+C7ItCHkGvfTDCOrdGyRNBlOYAAwNzDBQ==",
+    "record_hash": "26df1fbe297866528bd5d45e0ab8d612a7a7cb0f09599e86e8887ca685c375a7"
+  },
+  "receipts": [
+    {
+      "schema_version": 2,
+      "id": "00000000-0000-4000-8000-000000000001",
+      "session_id": "mcp-000000000001",
+      "seq": 1,
+      "prev_hash": "26df1fbe297866528bd5d45e0ab8d612a7a7cb0f09599e86e8887ca685c375a7",
+      "tool_name": "write_file",
+      "timestamp": "2026-01-01T00:00:01+00:00",
+      "input_hash": "4384d0b7ea0b67ddd6163eed6eaa53b01de013406d3ead7e955745ec4fea4e3e",
+      "output_hash": "9d36154060bb594c9dc79524081a4ff48c86c8019a4aee2bd97d05e2d02d2672",
+      "status": "success",
+      "key_id": "56475aa75463474c",
+      "sig_alg": "ed25519",
+      "signature": "oJyWgznmN1Sy2BptdWDEr6Xl0ctdf6keTqnVWqpX3RPWQQBNcKh7BuoOXFZds/Fb09KoJA1e7TgcynPTwU+7DA==",
+      "receipt_hash": "34a8b1cf2ff350e57ccb35dd1c1fd8dbb196d7b7d9b2fe043e9430b7aa09ad31"
+    },
+    {
+      "schema_version": 2,
+      "id": "00000000-0000-4000-8000-000000000002",
+      "session_id": "mcp-000000000001",
+      "seq": 2,
+      "prev_hash": "34a8b1cf2ff350e57ccb35dd1c1fd8dbb196d7b7d9b2fe043e9430b7aa09ad31",
+      "tool_name": "http_fetch",
+      "timestamp": "2026-01-01T00:00:02+00:00",
+      "input_hash": "7c683bdc2f3b02611c27a59aaa829a6b3c58b265a8d5f03da151fa2860cf0e75",
+      "output_hash": "3eaaf6af498f62ee0844cae5a6757d1bfb776bfbaed09c3082eb9313564b484e",
+      "status": "success",
+      "key_id": "56475aa75463474c",
+      "sig_alg": "ed25519",
+      "signature": "0G8oTMubBRj59ac4EKKe17L88iKixVxOImKqFAD0uuP1GMRQC8poYVrT7t7TrJWr0JFRVxnsLegoAeneNSOUDA==",
+      "receipt_hash": "1a0d96ae1ef694e8332be39d6a7569f35a61f8ae5ae13b39c307935de1c9f080"
+    }
+  ],
+  "close": {
+    "schema_version": 2,
+    "kind": "close",
+    "session_id": "mcp-000000000001",
+    "seq": 3,
+    "prev_hash": "1a0d96ae1ef694e8332be39d6a7569f35a61f8ae5ae13b39c307935de1c9f080",
+    "timestamp": "2026-01-01T00:00:03+00:00",
+    "receipt_count": 2,
+    "key_id": "56475aa75463474c",
+    "sig_alg": "ed25519",
+    "signature": "Xx1pNp/h1wk7WX8HDiRXemYqR3R7DJ2wLCP4G58/8prp2Gpvg2e7kUZ/Bo8dDRsBXYfhTdEKWrVXW30z38EQCQ==",
+    "record_hash": "f3cccfb6ffc9ee74965d57ca0bda9fb17a5746a7d6d4f910a52bd4a4b83864e0"
+  }
+}

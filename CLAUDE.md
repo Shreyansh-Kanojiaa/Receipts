@@ -26,6 +26,21 @@ Receipts is an audit layer for AI tool use.
 
 ## Code map
 
+### Receipt format (shared)
+
+- `receipts_core/receipt.py` — canonical serialisation, Ed25519 sign/verify, per-session
+  hash chain (`build_receipt`, `build_chain_record`, `verify_chain`, `verify_content`)
+- `receipts_core/keys.py` — keypair generation, PEM load-or-create at 0600, `key_id`
+  derivation, base64 public-key encoding
+- `docs/RECEIPT_FORMAT.md` — the format spec. It is the contract; `receipts_core/` is one
+  implementation. Changing canonical bytes, signed-region fields, or chain rules requires
+  a `SCHEMA_VERSION` bump and new vectors.
+- `tests/fixtures/vectors.json` — published test vectors (fixed key, genesis + 2 receipts
+  + close). `tests/test_signing.py` asserts they reproduce exactly.
+
+Imported by the backend, the MCP proxy, and the offline verifier. It must stay
+dependency-light (`cryptography` only) — no FastAPI, no MCP SDK.
+
 ### Backend
 
 - `backend/main.py` — FastAPI routes, lifespan startup, timeout loop, alerts, demo run, rate limiting setup

@@ -15,6 +15,7 @@ dependencies = [
     "mcp>=1.0.0,<2.0.0",
     "httpx>=0.27.0,<1.0.0",
     "pydantic-settings>=2.2.0,<3.0.0",
+    "cryptography>=42.0.0,<50.0.0",
 ]
 
 [project.scripts]
@@ -24,7 +25,10 @@ receipts-mcp = "receipts_mcp.server:main"
 Homepage = "https://github.com/Shreyansh-Kanojiaa/receipts"
 
 [tool.setuptools.packages.find]
-include = ["receipts_mcp*"]
+# receipts_core ships with the proxy: the offline verifier and the proxy's signing path
+# are the same format implementation, and splitting them into two PyPI packages would
+# only create a version skew where one can sign what the other cannot verify.
+include = ["receipts_mcp*", "receipts_core*"]
 
 [tool.setuptools.package-data]
 receipts_mcp = ["upstreams.json.example"]

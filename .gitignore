@@ -14,6 +14,10 @@ build/
 backend/receipts.db
 *.db
 
+# Signing keys — a committed private key makes every receipt forgeable
+*.pem
+*.key
+
 # Environment
 .env
 .env.local
