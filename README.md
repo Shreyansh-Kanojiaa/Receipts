@@ -1,5 +1,7 @@
 # Receipts
 
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+
 Receipts is a verification layer between an AI agent and the tools it uses.
 
 Flow:
@@ -346,3 +348,9 @@ SQLite data is persisted in the `receipts-data` Docker volume.
                     │  (React SPA)     │
                     └──────────────────┘
 ```
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE).
+
+Security disclosures: see [SECURITY.md](SECURITY.md).

@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68.0", "wheel"]
+requires = ["setuptools>=77.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,7 +8,8 @@ version = "0.2.0"
 description = "MCP proxy that records and cryptographically signs AI agent tool calls"
 readme = "receipts_mcp/README.md"
 requires-python = ">=3.12"
-license = { text = "MIT" }
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 authors = [{ name = "Shreyansh", email = "shreyanshkanojia104@gmail.com" }]
 dependencies = [
     "mcp>=1.0.0,<2.0.0",
