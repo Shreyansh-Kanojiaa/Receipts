@@ -52,28 +52,82 @@ def get_connection():
         conn.close()
 
 
+def _migrate_v1_receipts(conn) -> None:
+    """Move pre-Ed25519 receipts aside so the v2 table can be created clean.
+
+    Schema v1 signed a subset of fields with HMAC-SHA256 under a shared secret. Those
+    rows cannot be verified under the new format and there is deliberately no
+    compatibility path (see docs/RECEIPT_FORMAT.md §7), so they are preserved in
+    receipts_v1 and served by nothing. Renaming rather than migrating in place also
+    sidesteps SQLite's inability to drop the old NOT NULL hmac_signature column.
+    """
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(receipts)").fetchall()}
+    if cols and "seq" not in cols:
+        conn.execute("DROP TABLE IF EXISTS receipts_v1")
+        conn.execute("ALTER TABLE receipts RENAME TO receipts_v1")
+
+
 def init_db() -> None:
     with get_connection() as conn:
+        _migrate_v1_receipts(conn)
+        # UNIQUE(session_id, seq): the store is append-only and exactly one signer
+        # writes a given session, so a repeated seq is a bug or an attack, not a race.
         conn.execute("""
             CREATE TABLE IF NOT EXISTS receipts (
                 id             TEXT PRIMARY KEY,
                 session_id     TEXT NOT NULL,
+                seq            INTEGER NOT NULL,
+                prev_hash      TEXT NOT NULL,
+                receipt_hash   TEXT NOT NULL,
+                schema_version INTEGER NOT NULL,
                 tool_name      TEXT NOT NULL,
                 timestamp      TEXT NOT NULL,
                 input_hash     TEXT NOT NULL,
                 output_hash    TEXT NOT NULL,
                 status         TEXT NOT NULL CHECK(status IN ('success', 'error')),
-                hmac_signature TEXT NOT NULL,
+                key_id         TEXT NOT NULL,
+                sig_alg        TEXT NOT NULL,
+                signature      TEXT NOT NULL,
                 verdict        TEXT,
                 tool_input     TEXT,
-                tool_output    TEXT
+                tool_output    TEXT,
+                UNIQUE(session_id, seq)
             )
         """)
-        for col in ("verdict TEXT", "tool_input TEXT", "tool_output TEXT"):
-            try:
-                conn.execute(f"ALTER TABLE receipts ADD COLUMN {col}")
-            except Exception:
-                pass
+
+        # Genesis and close records live apart from receipts on purpose. In the
+        # receipts table they would land in the ledger view, skew /stats and
+        # /stats/tools, and — worst — count as unclaimed receipts in verify-claim,
+        # marking every session CONTRADICTED for not claiming its own genesis.
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS session_chain (
+                session_id     TEXT NOT NULL,
+                kind           TEXT NOT NULL CHECK(kind IN ('genesis', 'close')),
+                seq            INTEGER NOT NULL,
+                prev_hash      TEXT NOT NULL,
+                record_hash    TEXT NOT NULL,
+                schema_version INTEGER NOT NULL,
+                timestamp      TEXT NOT NULL,
+                receipt_count  INTEGER NOT NULL,
+                key_id         TEXT NOT NULL,
+                sig_alg        TEXT NOT NULL,
+                signature      TEXT NOT NULL,
+                PRIMARY KEY (session_id, kind)
+            )
+        """)
+
+        # Public keys only. The backend cannot sign with these and holds no private
+        # key except the loudly-labelled demo one — a store that cannot sign cannot
+        # forge, which is the point of the whole design.
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS signing_keys (
+                key_id        TEXT PRIMARY KEY,
+                public_key    TEXT NOT NULL,
+                label         TEXT NOT NULL,
+                registered_at TEXT NOT NULL,
+                retired_at    TEXT
+            )
+        """)
 
         conn.execute("""
             CREATE TABLE IF NOT EXISTS sessions (
@@ -201,23 +255,115 @@ def revoke_api_key(key_id: str) -> bool:
 
 # ── receipts ──────────────────────────────────────────────────────────────────
 
+_RECEIPT_COLUMNS = (
+    "id", "session_id", "seq", "prev_hash", "receipt_hash", "schema_version",
+    "tool_name", "timestamp", "input_hash", "output_hash", "status",
+    "key_id", "sig_alg", "signature", "tool_input", "tool_output",
+)
+
+
 def insert_receipt(receipt: dict) -> None:
+    """Store a signed receipt. Raises sqlite3.IntegrityError on a duplicate id or seq."""
     import json as _json
-    row = dict(receipt)
+    row = {k: receipt.get(k) for k in _RECEIPT_COLUMNS}
     for key in ("tool_input", "tool_output"):
-        if key in row and isinstance(row[key], (dict, list)):
+        if isinstance(row[key], (dict, list)):
             row[key] = _json.dumps(row[key])
+    placeholders = ", ".join(f":{c}" for c in _RECEIPT_COLUMNS)
     with get_connection() as conn:
         conn.execute(
-            """INSERT INTO receipts
-               (id, session_id, tool_name, timestamp, input_hash, output_hash,
-                status, hmac_signature, tool_input, tool_output)
-               VALUES
-               (:id, :session_id, :tool_name, :timestamp, :input_hash, :output_hash,
-                :status, :hmac_signature, :tool_input, :tool_output)""",
-            {**row, "tool_input": row.get("tool_input"), "tool_output": row.get("tool_output")},
+            f"INSERT INTO receipts ({', '.join(_RECEIPT_COLUMNS)}) VALUES ({placeholders})",
+            row,
         )
         conn.commit()
+
+
+# ── session chain ─────────────────────────────────────────────────────────────
+
+_CHAIN_COLUMNS = (
+    "session_id", "kind", "seq", "prev_hash", "record_hash", "schema_version",
+    "timestamp", "receipt_count", "key_id", "sig_alg", "signature",
+)
+
+
+def insert_chain_record(record: dict) -> None:
+    """Store a signed genesis or close record. Duplicates raise IntegrityError."""
+    row = {k: record.get(k) for k in _CHAIN_COLUMNS}
+    placeholders = ", ".join(f":{c}" for c in _CHAIN_COLUMNS)
+    with get_connection() as conn:
+        conn.execute(
+            f"INSERT INTO session_chain ({', '.join(_CHAIN_COLUMNS)}) VALUES ({placeholders})",
+            row,
+        )
+        conn.commit()
+
+
+def get_chain_record(session_id: str, kind: str) -> dict | None:
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM session_chain WHERE session_id = ? AND kind = ?",
+            (session_id, kind),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def get_chain_head(session_id: str) -> tuple[int, str] | None:
+    """Highest (seq, receipt_hash) recorded for a session, or None if it has no chain.
+
+    Only used by the demo signing path, which is the one signer that lives in the
+    backend. The MCP proxy tracks its own head in-process and never asks.
+    """
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT seq, receipt_hash FROM receipts WHERE session_id = ? "
+            "ORDER BY seq DESC LIMIT 1",
+            (session_id,),
+        ).fetchone()
+        if row is not None:
+            return row["seq"], row["receipt_hash"]
+        row = conn.execute(
+            "SELECT seq, record_hash FROM session_chain WHERE session_id = ? AND kind = 'genesis'",
+            (session_id,),
+        ).fetchone()
+    return (row["seq"], row["record_hash"]) if row else None
+
+
+# ── signing keys ──────────────────────────────────────────────────────────────
+
+def register_signing_key(key_id: str, public_key: str, label: str) -> str:
+    """Trust-on-first-use registration. Returns 'registered', 'known', or 'conflict'.
+
+    A key_id is derived from the key material, so the same key_id arriving with
+    different bytes means someone is trying to re-point an identity at a key they
+    control. That is refused rather than overwritten.
+    """
+    existing = get_signing_key(key_id)
+    if existing is not None:
+        return "known" if existing["public_key"] == public_key else "conflict"
+    with get_connection() as conn:
+        conn.execute(
+            """INSERT INTO signing_keys (key_id, public_key, label, registered_at)
+               VALUES (?, ?, ?, ?)""",
+            (key_id, public_key, label, _now()),
+        )
+        conn.commit()
+    return "registered"
+
+
+def get_signing_key(key_id: str) -> dict | None:
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM signing_keys WHERE key_id = ?", (key_id,)
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def list_signing_keys() -> list[dict]:
+    with get_connection() as conn:
+        rows = conn.execute(
+            "SELECT * FROM signing_keys ORDER BY registered_at ASC"
+        ).fetchall()
+    return [dict(row) for row in rows]
 
 
 def update_receipt_verdict(receipt_id: str, verdict: str) -> None:
@@ -243,7 +389,9 @@ def _deserialize(row: dict) -> dict:
 def get_receipts_for_session(session_id: str) -> list[dict]:
     with get_connection() as conn:
         rows = conn.execute(
-            "SELECT * FROM receipts WHERE session_id = ? ORDER BY timestamp ASC",
+            # By seq, not timestamp: seq is the signer's own ordering and two calls
+            # can share a timestamp, which would make chain order ambiguous.
+            "SELECT * FROM receipts WHERE session_id = ? ORDER BY seq ASC",
             (session_id,),
         ).fetchall()
     return [_deserialize(dict(row)) for row in rows]

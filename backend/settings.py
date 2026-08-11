@@ -1,24 +1,22 @@
 """Central configuration for the Receipts backend.
 
-Every tunable that used to be a hardcoded literal (the signing secret, the DB path,
-CORS origins, the session-timeout intervals) is read from the environment here, so the
-same image can run in dev, CI, and production without code changes.
+Every tunable that used to be a hardcoded literal (the DB path, CORS origins, the
+session-timeout intervals) is read from the environment here, so the same image can run
+in dev, CI, and production without code changes.
 
-Production safety: the dev signing-secret fallback only applies when
-``ENVIRONMENT`` is not ``production``. In production a missing/weak
-``RECEIPT_SECRET`` is a hard startup failure — signatures must never be forgeable.
+There is no signing secret any more. Receipts are signed with an Ed25519 private key
+held by the MCP proxy, which this process never sees; the backend only verifies against
+registered public keys. The single exception is the demo key at ``DEMO_KEY_PATH``, used
+by the in-process mock tools and generated on first use.
 
 Env vars are read un-prefixed by field name (uppercased): ``ENVIRONMENT``,
-``RECEIPT_SECRET``, ``DATABASE_URL``, ``CORS_ORIGINS``, ``API_KEYS``, etc.
+``DATABASE_URL``, ``CORS_ORIGINS``, ``API_KEYS``, etc.
 """
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
-# Used only in dev/CI when RECEIPT_SECRET is unset. Never reached in production
-# (resolved_secret() raises there instead).
-_DEV_SECRET = "dev-secret-do-not-use"
 
 
 class Settings(BaseSettings):
@@ -36,9 +34,11 @@ class Settings(BaseSettings):
     environment: Literal["development", "production"] = "development"
 
     # ── signing ──────────────────────────────────────────────────────────────
-    # Maps to the existing RECEIPT_SECRET env var (no RECEIPTS_ prefix) for
-    # backwards compatibility with the documented setup.
-    receipt_secret: str | None = None
+    # The demo keypair used by /tools/call and /demo/run, which run mock tools in
+    # this process and so have no proxy to sign for them. Created on first use;
+    # never created at all when ENABLE_DEMO_TOOLS is false. Relative paths resolve
+    # against backend/ so the default lands next to the database.
+    demo_key_path: str = "demo_signing_key.pem"
 
     # ── storage ──────────────────────────────────────────────────────────────
     # SQLAlchemy-style URL so a Postgres DSN can slot in later. Today only the
@@ -75,22 +75,10 @@ class Settings(BaseSettings):
             return ["*"]
         return [o.strip() for o in raw.split(",") if o.strip()]
 
-    def resolved_secret(self) -> bytes:
-        """Return the HMAC signing key, enforcing production safety.
-
-        In production a missing or short (<16 char) secret raises immediately.
-        In dev/CI an unset secret falls back to a well-known dev value.
-        """
-        secret = self.receipt_secret
-        if self.is_production:
-            if not secret or len(secret) < 16:
-                raise RuntimeError(
-                    "RECEIPT_SECRET must be set to at least 16 characters when "
-                    "ENVIRONMENT=production — refusing to start with a "
-                    "forgeable signing key."
-                )
-            return secret.encode("utf-8")
-        return (secret or _DEV_SECRET).encode("utf-8")
+    @property
+    def resolved_demo_key_path(self) -> Path:
+        path = Path(self.demo_key_path).expanduser()
+        return path if path.is_absolute() else Path(__file__).parent / path
 
 
 @lru_cache

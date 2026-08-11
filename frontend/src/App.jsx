@@ -592,7 +592,7 @@ function LedgerRow({ r, expanded, onToggle, isNew, showFullHashes, onReconcile, 
                 </Fragment>
               ))}
               <span style={{ color: MUTED, fontFamily: MONO, fontSize: 11 }}>signature</span>
-              <CopyValue value={r.hmac_signature} style={{ fontFamily: MONO, fontSize: 11, color: TEXT, wordBreak: 'break-all', lineHeight: 1.5 }} />
+              <CopyValue value={r.signature} style={{ fontFamily: MONO, fontSize: 11, color: TEXT, wordBreak: 'break-all', lineHeight: 1.5 }} />
               <span style={{ color: MUTED, fontFamily: MONO, fontSize: 11 }}>sig_valid</span>
               <span style={{ fontFamily: MONO, fontSize: 11, color: !integrity || integrity === 'checking' ? DIM : integrity.integrity === 'INTACT' ? GREEN : RED }}>
                 {integrity === 'checking'
@@ -844,8 +844,8 @@ function LedgerView({ showFullHashes, onReconcile, proxyOnline }) {
   // export instead would silently hand back the unfiltered window. Same columns as
   // GET /receipts/export: hashes and signatures only, never the raw payloads.
   function exportCsv() {
-    const cols = ['id', 'session_id', 'tool_name', 'timestamp',
-                  'input_hash', 'output_hash', 'status', 'verdict', 'hmac_signature']
+    const cols = ['id', 'session_id', 'seq', 'prev_hash', 'tool_name', 'timestamp',
+                  'input_hash', 'output_hash', 'status', 'verdict', 'key_id', 'sig_alg', 'signature']
     const cell = v => (v == null ? '' : `"${String(v).replace(/"/g, '""')}"`)
     const csv = [cols.join(','), ...filtered.map(r => cols.map(c => cell(r[c])).join(','))].join('\n')
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
@@ -1373,7 +1373,7 @@ function ReceiptCard({ receipt: r, verdict: v }) {
   const rows = [
     { field: 'tool_name',      actual: r.tool_name,  match: !toolMismatch },
     { field: 'output_hash',    actual: r.output_hash ? r.output_hash.slice(0, 16) + '...' : '—', match: v ? (v.claimed_hash === v.actual_hash) : true },
-    { field: 'hmac_signature', actual: v?.signature_valid === false ? 'Invalid' : 'Valid', color: v?.signature_valid === false ? RED : GREEN, match: v ? v.signature_valid !== false : true },
+    { field: 'signature',      actual: v?.signature_valid === false ? 'Invalid' : 'Valid', color: v?.signature_valid === false ? RED : GREEN, match: v ? v.signature_valid !== false : true },
     { field: 'executed_at',    actual: r.timestamp, match: true },
   ]
 
@@ -2549,7 +2549,6 @@ function HelpView() {
         <CodeBlock code={`pip install receipts-mcp
 
 cd /path/to/receipts/backend
-RECEIPT_SECRET=your-secret \\
 API_KEYS="proxy:proxy:your-proxy-key" \\
 python3 -m uvicorn main:app --port 8000`} />
 
@@ -2636,8 +2635,9 @@ python3 -m uvicorn main:app --port 8000`} />
   "timestamp": "...",
   "input_hash": "sha256:...",
   "output_hash": "sha256:...",
-  "hmac_signature": "...",
-  "source": "receipts-v1"
+  "signature": "...",
+  "key_id": "...",
+  "source": "receipts-v2"
 }`} />
         </HelpSubSection>
 
@@ -2653,10 +2653,11 @@ function SettingsView({ showFullHashes, setShowFullHashes }) {
     ['BACKEND_URL',          API_BASE || window.location.origin],
     ['SIGNING_ALGORITHM',    'HMAC-SHA256'],
     ['HASH_FUNCTION',        'SHA-256 (sort_keys=True)'],
+    ['CHAIN',                'per-session, genesis + close'],
     ['STORAGE',              'SQLITE'],
-    ['RECEIPT_VERSION',      'v1'],
+    ['RECEIPT_VERSION',      'v2'],
     ['AUTO_REFRESH_INTERVAL','3s'],
-    ['RECEIPT_SECRET',       '•••••••••••'],
+    ['SIGNATURE_ALG',        'Ed25519 (signed by the proxy)'],
   ]
 
   return (

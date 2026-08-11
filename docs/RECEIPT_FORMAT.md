@@ -119,7 +119,9 @@ A verifier must report, as distinct findings:
 1. any signature that does not verify under the expected key;
 2. any missing `seq` (a gap — this is what a deleted row looks like);
 3. any `prev_hash` that does not match its predecessor;
-4. a missing genesis or close record;
+4. a missing genesis or close record (a session still in progress has no close record
+   yet, and its absence is only a finding once the session has ended — an exported
+   bundle is always of an ended session and always requires one);
 5. a `close.receipt_count` that disagrees with the receipts present.
 
 **Ordering.** Sequence numbers are assigned by the signer, and the MCP proxy runs one

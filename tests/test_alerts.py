@@ -42,7 +42,7 @@ FAKE_RECEIPT = {
     "timestamp": "2026-01-01T00:00:00+00:00",
     "input_hash": "a" * 64,
     "output_hash": "b" * 64,
-    "hmac_signature": "c" * 64,
+    "signature": "c" * 64,
 }
 
 

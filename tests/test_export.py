@@ -42,7 +42,9 @@ def test_csv_export_has_one_row_per_receipt(isolated_database):
     assert "attachment" in resp.headers["content-disposition"]
     assert len(rows) == 2
     assert {r["session_id"] for r in rows} == {"session-a"}
-    assert all(len(r["hmac_signature"]) == 64 for r in rows)
+    # base64 Ed25519 signature: 64 raw bytes -> 88 chars
+    assert all(len(r["signature"]) == 88 for r in rows)
+    assert all(r["sig_alg"] == "ed25519" for r in rows)
 
 
 def test_export_never_leaks_raw_payloads(isolated_database):

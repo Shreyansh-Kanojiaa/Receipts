@@ -7,7 +7,6 @@ services:
       dockerfile: backend/Dockerfile
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-production}
-      RECEIPT_SECRET: ${RECEIPT_SECRET:?set RECEIPT_SECRET in .env}
       DATABASE_URL: sqlite:////data/receipts.db
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
       API_KEYS: ${API_KEYS:?set API_KEYS in .env}

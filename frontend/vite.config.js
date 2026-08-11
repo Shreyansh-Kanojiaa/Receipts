@@ -14,6 +14,8 @@ export default defineConfig({
       '/sessions': 'http://localhost:8000',
       '/alerts':   'http://localhost:8000',
       '/api-keys': 'http://localhost:8000',
+      '/keys':     'http://localhost:8000',
+      '/pubkey':   'http://localhost:8000',
     },
   },
 })

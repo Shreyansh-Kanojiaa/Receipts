@@ -17,6 +17,8 @@ import main  # noqa: E402
 import auto_verify as av  # noqa: E402
 from models import ClaimedOutput, ToolCallRequest, VerifyRequest  # noqa: E402
 
+from conftest import FakeProxy  # noqa: E402
+
 
 @pytest.fixture
 def isolated_database(tmp_path, monkeypatch):
@@ -93,7 +95,7 @@ def test_rejects_mismatched_output_and_tampered_signature(isolated_database):
 
     with database.get_connection() as conn:
         conn.execute(
-            "UPDATE receipts SET hmac_signature = ? WHERE id = ?",
+            "UPDATE receipts SET signature = ? WHERE id = ?",
             ("tampered", receipt["id"]),
         )
         conn.commit()
@@ -177,7 +179,7 @@ def test_auto_verify_tampered(isolated_database):
 
     with database.get_connection() as conn:
         conn.execute(
-            "UPDATE receipts SET hmac_signature = 'bad-sig' WHERE id = ?",
+            "UPDATE receipts SET signature = 'bad-sig' WHERE id = ?",
             (receipt["id"],),
         )
         conn.commit()
@@ -279,34 +281,94 @@ def test_explicit_close_endpoint(isolated_database):
     assert session["auto_verdict"] == "VERIFIED"
 
 
-def test_record_endpoint_signs_real_output(isolated_database):
-    """The proxy path: /tools/record signs an already-executed call without running it."""
+def _proxy_client(proxy):
+    """A TestClient authenticated as a proxy, with `proxy`'s signing key registered."""
     from datetime import datetime, timezone
     from fastapi.testclient import TestClient
     import auth
-    from signer import verify_receipt_signature
 
     database.insert_api_key(
         id="kp", key_hash=auth.hash_key("proxy-key"), label="t",
         role="proxy", created_at=datetime.now(timezone.utc).isoformat(),
     )
-    with TestClient(main.app) as client:
-        resp = client.post(
-            "/tools/record",
-            json={
-                "session_id": "rec-sess",
-                "tool_name": "github__create_issue",
-                "tool_input": {"title": "bug"},
-                "tool_output": {"number": 7, "url": "http://x/7"},
-                "status": "success",
-            },
-            headers={"Authorization": "Bearer proxy-key"},
-        )
+    proxy.register()
+    return TestClient(main.app), {"Authorization": "Bearer proxy-key"}
+
+
+def test_record_endpoint_stores_a_signed_receipt(isolated_database, proxy):
+    """The proxy path: /tools/record stores an already-signed call. It does not sign."""
+    from signer import verify_receipt_signature
+
+    client, headers = _proxy_client(proxy)
+    receipt = proxy.receipt(
+        "rec-sess", "github__create_issue",
+        {"title": "bug"}, {"number": 7, "url": "http://x/7"},
+    )
+    with client:
+        resp = client.post("/tools/record", json=proxy.body(receipt), headers=headers)
+
     assert resp.status_code == 201
-    receipt = resp.json()
-    assert receipt["tool_name"] == "github__create_issue"
-    assert receipt["tool_output"] == {"number": 7, "url": "http://x/7"}
-    assert verify_receipt_signature(receipt)
+    stored = resp.json()
+    assert stored["tool_name"] == "github__create_issue"
+    assert stored["tool_output"] == {"number": 7, "url": "http://x/7"}
+    assert stored["signature"] == receipt["signature"]  # stored verbatim, not re-signed
+    assert verify_receipt_signature(stored)
+
+
+def test_record_rejects_what_it_cannot_verify(isolated_database, proxy):
+    """Each rejection below is a way the store could otherwise be fed a lie."""
+    client, headers = _proxy_client(proxy)
+
+    def post(receipt):
+        return client.post("/tools/record", json=proxy.body(receipt), headers=headers)
+
+    with client:
+        # Signature that does not verify.
+        bad_sig = {**proxy.receipt("s"), "signature": "A" * 88}
+        assert post(bad_sig).status_code == 422
+
+        # A signed field edited after signing.
+        edited = {**proxy.receipt("s"), "tool_name": "something_else"}
+        assert post(edited).status_code == 422
+
+        # Payloads swapped for ones the signature was never taken over.
+        swapped = {**proxy.receipt("s"), "tool_output": {"status": "never happened"}}
+        assert post(swapped).status_code == 422
+
+        # A signer the backend has never been told about.
+        stranger = FakeProxy()
+        assert post(stranger.receipt("s")).status_code == 401
+
+        # A schema version this backend does not implement.
+        assert post({**proxy.receipt("s"), "schema_version": 99}).status_code == 400
+
+        # Replaying a receipt already stored — the store is append-only.
+        original = proxy.receipt("s")
+        assert post(original).status_code == 201
+        assert post(original).status_code == 409
+
+
+def test_record_accepts_a_seq_gap_and_leaves_it_for_the_verifier(isolated_database, proxy):
+    """The store must not become the chain authority.
+
+    Rejecting a non-contiguous seq here would also drop receipts a proxy is replaying
+    from its spool after an outage. The gap is a verifier finding instead.
+    """
+    client, headers = _proxy_client(proxy)
+    with client:
+        client.post(
+            "/sessions/gap-sess/chain", json=proxy.body(proxy.genesis("gap-sess")),
+            headers=headers,
+        )
+        first = proxy.receipt("gap-sess")
+        proxy.receipt("gap-sess")           # signed but never sent — the outage
+        third = proxy.receipt("gap-sess")
+        assert client.post("/tools/record", json=proxy.body(first), headers=headers).status_code == 201
+        assert client.post("/tools/record", json=proxy.body(third), headers=headers).status_code == 201
+
+    from verifier import session_chain_problems
+    problems = session_chain_problems("gap-sess")
+    assert any("gap" in p for p in problems)
 
 
 def test_auth_required_and_role_enforced(isolated_database):
@@ -358,7 +420,7 @@ def test_readyz_returns_503_when_db_unavailable(isolated_database, monkeypatch):
 
 def test_content_tamper_detected_when_hashes_untouched(isolated_database):
     """A direct edit to the raw tool_output blob, leaving input_hash/output_hash/
-    hmac_signature untouched, must still be caught — the HMAC only covers the hash
+    signature untouched, must still be caught — the signature only covers the hash
     columns, not the raw payload (see signer.verify_receipt_content)."""
     receipt = call_write_file("session-content-tamper", "hello")
 
@@ -412,7 +474,7 @@ def test_lying_demo_fires_alert_for_unmatched_receipt_id(isolated_database, monk
     assert len(fired) == 2  # one per fabricated claimed_output
     for verdict, session_id, receipt in fired:
         assert verdict != "VERIFIED"
-        assert receipt["hmac_signature"] is None  # synthetic fallback, not a real receipt
+        assert receipt["signature"] is None  # synthetic fallback, not a real receipt
 
 
 def test_demo_run_disabled_when_demo_tools_off(isolated_database, monkeypatch):
@@ -603,9 +665,11 @@ def test_api_key_mint_and_whoami(isolated_database):
 
         # The newly minted key authenticates immediately.
         minted_headers = {"Authorization": f"Bearer {raw_key}"}
+        signer = FakeProxy()
+        signer.register()
         assert client.post(
             "/tools/record",
-            json={"session_id": "s", "tool_name": "t", "tool_input": {}, "tool_output": {}, "status": "success"},
+            json=signer.body(signer.receipt("s")),
             headers=minted_headers,
         ).status_code == 201
 

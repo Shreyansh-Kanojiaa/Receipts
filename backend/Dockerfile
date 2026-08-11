@@ -6,6 +6,8 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
+# receipts_core is the shared receipt format — the backend verifies with it.
+COPY receipts_core/ ./receipts_core/
 COPY backend/ ./backend/
 
 WORKDIR /app/backend

@@ -1,7 +1,43 @@
 """Core verification logic — reused by the /verify endpoint and auto_verify."""
 from models import VerifyVerdict
-from database import get_receipt_for_session, update_receipt_verdict
-from signer import compute_claimed_hash, verify_receipt_signature, verify_receipt_content
+from database import (
+    get_chain_record,
+    get_receipt_for_session,
+    get_receipts_for_session,
+    get_session,
+    update_receipt_verdict,
+)
+from signer import (
+    compute_claimed_hash,
+    verify_chain,
+    verify_receipt_signature,
+    verify_receipt_content,
+)
+
+
+def session_chain_problems(session_id: str) -> list[str]:
+    """Walk a session's hash chain and report structural damage.
+
+    This is what catches the attack per-receipt signatures cannot: an operator deleting
+    a row from SQLite. Every surviving receipt still verifies, but the sequence has a
+    gap and the following receipt's prev_hash no longer matches its predecessor.
+
+    A session with no receipts at all is not judged here — an agent that called no
+    tools and a session whose rows were all removed are separated by the genesis
+    record, which verify_chain checks only once there is a chain to walk.
+
+    A session still open has no close record yet, and its absence is not a finding.
+    """
+    receipts = get_receipts_for_session(session_id)
+    if not receipts:
+        return []
+    session = get_session(session_id)
+    return verify_chain(
+        get_chain_record(session_id, "genesis"),
+        receipts,
+        get_chain_record(session_id, "close"),
+        require_close=bool(session) and session["status"] != "open",
+    )
 
 
 def run_verify(session_id: str, claimed_outputs: list) -> list[VerifyVerdict]:

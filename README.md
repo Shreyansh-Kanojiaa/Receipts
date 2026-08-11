@@ -28,7 +28,7 @@ The repo also includes a built-in demo path so a fresh checkout works without an
 - Backend: Python 3.12, FastAPI, SQLite, Pydantic v2, slowapi (rate limiting)
 - Frontend: React 19, Vite 8, Tailwind 3 (CSS utilities only — the dashboard is inline-styled)
 - MCP proxy: `mcp` Python SDK, `httpx`
-- Signing: HMAC-SHA256 over canonical receipt fields (`json.dumps(sort_keys=True)`)
+- Signing: Ed25519 by the MCP proxy, per-session hash chain, verified by the backend ([format spec](docs/RECEIPT_FORMAT.md))
 - Auth: bearer API keys with `viewer`, `proxy`, and `admin` roles (SHA-256 hashed in DB)
 - Logging: structured JSON logs via stdlib logging (configurable level and format)
 
@@ -45,7 +45,6 @@ pip install receipts-mcp
 
 # 2. Start the backend in development mode
 cd backend
-RECEIPT_SECRET=dev-secret \
 API_KEYS="dashboard:viewer:devviewer,proxy:proxy:devproxy" \
 python3 -m uvicorn main:app --reload
 
@@ -71,7 +70,7 @@ Important ones:
 | Variable | Purpose |
 |---|---|
 | `ENVIRONMENT` | `development` or `production` |
-| `RECEIPT_SECRET` | HMAC signing key, required in production (≥16 chars) |
+| `DEMO_KEY_PATH` | demo-tool signing key, created on first use (demo path only) |
 | `DATABASE_URL` | SQLite URL today (`sqlite:///./receipts.db`), Postgres-ready form |
 | `API_KEYS` | comma-separated `label:role:rawkey` bootstrap entries |
 | `ENABLE_DEMO_TOOLS` | enables the mock `/tools/call` path |
@@ -97,13 +96,13 @@ Important ones:
 | File | Purpose |
 |---|---|
 | `main.py` | FastAPI routes, lifespan startup, timeout loop, alerts, demo run |
-| `database.py` | SQLite schema, CRUD, session state, alert rules, API keys |
-| `signer.py` | canonical hashing, HMAC signing, receipt assembly |
+| `database.py` | SQLite schema, CRUD, session state, hash chain, signing keys, alert rules, API keys |
+| `signer.py` | signature verification against registered keys, plus the demo-only signing key |
 | `verifier.py` | claim verification and session verdict derivation |
 | `auto_verify.py` | signature-only verification for session close / inactivity |
 | `alerts.py` | webhook, email (SMTP/STARTTLS), and Slack alert delivery |
 | `auth.py` | bearer / X-API-Key auth, role hierarchy, bootstrap key seeding |
-| `settings.py` | pydantic-settings env-based config with production safety checks |
+| `settings.py` | pydantic-settings env-based config |
 | `tools.py` | built-in demo tools (`write_file`, `http_fetch`, `db_query`) |
 | `models.py` | Pydantic v2 request / response schemas |
 | `logging_config.py` | structured JSON logging with context fields |
@@ -113,7 +112,7 @@ Important ones:
 
 | Endpoint | Auth | Description |
 |---|---|---|
-| `POST /tools/record` | proxy | sign and store an already-executed tool call |
+| `POST /tools/record` | proxy | store an already-executed, already-signed tool call (rejects what does not verify) |
 | `POST /tools/call` | proxy | demo-only mock tool execution (gated by `ENABLE_DEMO_TOOLS`) |
 | `POST /verify` | proxy | compare claimed outputs against stored receipts |
 | `GET /sessions` | viewer | list sessions |
@@ -121,10 +120,11 @@ Important ones:
 | `POST /sessions/{id}` | proxy | create an empty session (for agents that may call no tools) |
 | `POST /sessions/{id}/close` | proxy | close a session and schedule auto-verify |
 | `POST /sessions/{id}/verify-claim` | proxy | full-claim reconciliation with verdict persistence |
+| `POST /sessions/{id}/chain` | proxy | store a signed genesis or close record |
 | `GET /receipts/all` | viewer | all receipts (paginated by limit) |
 | `GET /receipts/{session_id}` | viewer | receipts for a session |
 | `GET /receipts/export` | viewer | download the ledger as CSV or JSON (`?format=`, `?session_id=`, `?limit=`) |
-| `GET /receipts/{id}/integrity` | viewer | re-check one receipt's signature and payload hashes (read-only) |
+| `GET /receipts/{id}/integrity` | viewer | re-check one receipt's signature, payload hashes, and chain position (read-only) |
 | `GET /stats` | viewer | aggregate receipt and session counts |
 | `GET /stats/tools` | viewer | per-tool call/error/verdict breakdown |
 | `GET /alerts` | viewer | list alert rules |
@@ -138,6 +138,8 @@ Important ones:
 | `GET /api-keys` | admin | list API keys (labels/roles only, never raw keys or hashes) |
 | `POST /api-keys` | admin | mint a new API key (raw key returned once, never stored) |
 | `POST /api-keys/{id}/revoke` | admin | revoke an API key |
+| `POST /keys` | proxy | register a signer's public key (trust on first use) |
+| `GET /pubkey` | none | public keys known to this backend (a directory, not a trust anchor) |
 | `GET /whoami` | viewer | identity (id/label/role) of the presented API key |
 | `GET /healthz` | none | liveness probe |
 | `GET /readyz` | none | readiness probe (checks DB) |
@@ -146,7 +148,7 @@ Important ones:
 
 Verification has two scopes:
 
-- **`signature_only`** — automatic on session close or 30-second inactivity sweep. Checks receipt HMAC integrity only. Can detect `TAMPERED` but cannot tell whether the agent lied about the tool output.
+- **`signature_only`** — automatic on session close or 30-second inactivity sweep. Checks Ed25519 signatures, payload hashes, and the session's hash chain. Can detect `TAMPERED` but cannot tell whether the agent lied about the tool output.
 - **`full_claim`** — manual reconciliation or `/demo/run`. Compares agent claims against stored receipts and can return `VERIFIED`, `CONTRADICTED`, `UNVERIFIED`, or `TAMPERED`.
 
 A `full_claim` claim is also checked for completeness: any receipt stored for the session that the claim never mentions is returned in `unclaimed_receipt_ids`, and a claim that would otherwise be `VERIFIED` becomes `CONTRADICTED` — an agent that hides tool calls it made has not reported the session truthfully.
@@ -314,7 +316,7 @@ The repo includes `docker-compose.yml` for a production-style single-tenant depl
 ```bash
 # Copy and fill in secrets
 cp .env.example .env
-# Edit .env: set RECEIPT_SECRET, API_KEYS, RECEIPTS_PROXY_KEY
+# Edit .env: set API_KEYS, RECEIPTS_PROXY_KEY
 
 docker compose up --build
 ```

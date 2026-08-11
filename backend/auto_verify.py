@@ -1,8 +1,15 @@
-"""Auto-verification: checks HMAC integrity of all receipts in a session.
+"""Auto-verification: checks the cryptographic integrity of a closed session.
 
-This only detects TAMPERED (signature mismatch) or VERIFIED (all intact).
-It cannot detect CONTRADICTED or UNVERIFIED because those require the agent's
-original claimed output — which is only available in manual reconciliation.
+Two independent checks:
+
+  * per receipt — the Ed25519 signature verifies under its registered key, and the
+    stored payloads still hash to the signed hash fields;
+  * per session — the hash chain is unbroken, which is the only way a *deleted* row
+    becomes visible. Every surviving receipt of a tampered-with session still verifies
+    individually; it is the missing seq and the broken prev_hash link that show it.
+
+This detects TAMPERED or VERIFIED. It cannot detect CONTRADICTED or UNVERIFIED because
+those require the agent's original claimed output, which only manual reconciliation has.
 """
 from datetime import datetime, timezone
 
@@ -13,7 +20,8 @@ from database import (
     update_session_status,
     update_receipt_verdict,
 )
-from signer import verify_receipt_signature, verify_receipt_content
+from signer import close_demo_chain, verify_receipt_signature, verify_receipt_content
+from verifier import session_chain_problems
 from logging_config import get_logger
 from alerts import fire_alerts
 
@@ -21,11 +29,17 @@ logger = get_logger("receipts.verify")
 
 
 async def auto_verify(session_id: str) -> str | None:
-    """Check HMAC signatures for every receipt in the session.
+    """Check signatures and the hash chain for a session.
 
     Returns 'TAMPERED', 'VERIFIED', or None (no receipts — scope unknown).
     """
     t0 = datetime.now(timezone.utc)
+
+    # Demo sessions have no proxy to write their close record, and a session missing
+    # one is reported as truncated. Done here rather than at each close call site
+    # because every path into a closed session — the explicit endpoint and the
+    # inactivity sweep — arrives at auto_verify.
+    close_demo_chain(session_id)
 
     # Don't overwrite a full-claim verdict set by demo_run or manual reconciliation.
     existing = get_session(session_id)
@@ -61,7 +75,17 @@ async def auto_verify(session_id: str) -> str | None:
         update_receipt_verdict(r["id"], "TAMPERED")
         await fire_alerts("TAMPERED", session_id, r)
 
-    verdict = "TAMPERED" if tampered else "VERIFIED"
+    chain_problems = session_chain_problems(session_id)
+    if chain_problems:
+        logger.warning(
+            "session chain is damaged",
+            extra={"session_id": session_id, "chain_problems": chain_problems},
+        )
+        # No per-receipt verdict: a gap is damage to the session, and blaming the
+        # receipts that survived would point the ledger at the wrong rows.
+        await fire_alerts("TAMPERED", session_id, receipts[0])
+
+    verdict = "TAMPERED" if (tampered or chain_problems) else "VERIFIED"
     now = datetime.now(timezone.utc).isoformat()
     update_session_verdict(session_id, verdict, now, scope="signature_only")
 
@@ -73,6 +97,7 @@ async def auto_verify(session_id: str) -> str | None:
             "verdict": verdict,
             "scope": "signature_only",
             "receipt_count": len(receipts),
+            "chain_problems": len(chain_problems),
             "duration_ms": duration_ms,
         },
     )

@@ -2,6 +2,58 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased]
+
+### Receipt schema v2 — Ed25519 signatures and per-session hash chaining (breaking)
+
+Until now the backend signed receipts with HMAC-SHA256 under a shared `RECEIPT_SECRET`,
+which meant verifying a receipt required the key that could forge it, and the party
+storing the records was the party signing them. A receipt was an integrity checksum, not
+evidence. This round changes that.
+
+**Breaking:**
+
+- Receipts are signed with Ed25519. `hmac_signature` is now `signature`, joined by
+  `sig_alg`, `key_id`, `seq`, `prev_hash`, `schema_version`, and `receipt_hash`. The
+  rename reaches the ledger export columns, the webhook/Slack/email alert payloads
+  (`source` is now `receipts-v2`, and `key_id` is included so a consumer can tell which
+  public key to check against), and the dashboard.
+- `POST /tools/record` no longer signs. It stores an already-signed receipt and rejects
+  what it cannot verify: unknown `key_id` (401), bad signature or payloads that do not
+  hash to the signed values (422), unsupported `schema_version`/`sig_alg` (400), and
+  replays (409). Chain continuity is deliberately not enforced — a gap is a finding for
+  the verifier, not a write error.
+- `RECEIPT_SECRET` is gone, along with the production startup check on it. The backend
+  holds no production signing key at all.
+- Pre-v2 receipts are moved to a `receipts_v1` table on first startup and are served by
+  nothing. They cannot be verified under the new format and there is no compatibility
+  path (see `docs/RECEIPT_FORMAT.md` §7).
+
+**Added:**
+
+- `receipts_core/` — the shared format implementation, importable by the backend, the
+  proxy, and (next) the offline verifier, with `cryptography` as its only dependency.
+- `docs/RECEIPT_FORMAT.md` — the format published as a spec, with test vectors that pin
+  exact signature bytes so an independent verifier in another language has something to
+  check itself against.
+- Per-session hash chains: a signed genesis record, `seq`/`prev_hash` on every receipt,
+  and a signed close record pinning the final sequence and count. Deleting a row from
+  SQLite used to leave no trace; it now leaves a gap, and truncating the tail is caught
+  by the close record. Genesis means an empty session is attested rather than being
+  indistinguishable from one whose receipts were all removed.
+- `POST /keys` (register a signer's public key, trust on first use — a `key_id` arriving
+  with different key material is a 409, never an overwrite) and unauthenticated
+  `GET /pubkey`. The directory is a convenience, not a trust anchor.
+- `POST /sessions/{id}/chain` for genesis and close records.
+- `GET /receipts/{id}/integrity` now reports `chain_valid`, `chain_problems`, `key_id`,
+  and `demo_key`; `auto_verify` walks the chain and returns `TAMPERED` on damage.
+- `LICENSE` (Apache-2.0) and `SECURITY.md`.
+
+**Demo path:** `/tools/call` and `/demo/run` execute mock tools in the backend, so
+nothing else is in a position to sign for them. They use a separate key at
+`DEMO_KEY_PATH`, labelled "DEMO KEY — signed by the backend, not evidence", surfaced as
+`demo_key` on the integrity endpoint and warned about at startup.
+
 ## [0.2.0]
 
 ### Round 2 — regression fix, provisioning/CI, alert reliability, audit integrity, resilience

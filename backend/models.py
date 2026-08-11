@@ -9,32 +9,74 @@ class ToolCallRequest(BaseModel):
     session_id: str
 
 
-class ToolRecordRequest(BaseModel):
-    """An already-executed tool call to be signed and stored.
+class SignedReceipt(BaseModel):
+    """A receipt as signed by the party that observed the tool call.
 
-    Used by the MCP proxy: the upstream MCP server runs the tool, and the proxy
-    sends the real input/output here to be receipted. Unlike ToolCallRequest, the
-    backend does NOT execute anything — it only signs and persists.
+    Every field here except `signature` is inside the signed region defined by
+    docs/RECEIPT_FORMAT.md, so none of them can be edited without invalidating the
+    signature. `receipt_hash` is deliberately absent: it is derived from the rest and
+    the backend recomputes it rather than trusting a submitted value.
     """
-    tool_name: str
-    tool_input: dict[str, Any]
-    tool_output: dict[str, Any]
-    status: Literal["success", "error"]
-    session_id: str
-
-
-class ReceiptResponse(BaseModel):
+    schema_version: int
     id: str
     session_id: str
+    seq: int
+    prev_hash: str
     tool_name: str
     timestamp: str
     input_hash: str
     output_hash: str
     status: Literal["success", "error"]
-    hmac_signature: str
+    key_id: str
+    sig_alg: str
+    signature: str
+
+
+class ToolRecordRequest(SignedReceipt):
+    """An already-executed, already-signed tool call to be stored.
+
+    Used by the MCP proxy: the upstream MCP server ran the tool, the proxy captured
+    the real input/output and signed a receipt for it on the agent's host. The backend
+    executes nothing and signs nothing — it verifies the signature, checks the payloads
+    hash to the signed values, and stores the result.
+    """
+    tool_input: dict[str, Any]
+    tool_output: dict[str, Any]
+
+
+class ChainRecordRequest(BaseModel):
+    """A signed genesis or close record marking the ends of a session's chain."""
+    schema_version: int
+    kind: Literal["genesis", "close"]
+    session_id: str
+    seq: int
+    prev_hash: str
+    timestamp: str
+    receipt_count: int
+    key_id: str
+    sig_alg: str
+    signature: str
+
+
+class ReceiptResponse(SignedReceipt):
+    receipt_hash: str
     verdict:     str             | None = None
     tool_input:  dict[str, Any] | None = None
     tool_output: dict[str, Any] | None = None
+
+
+class SigningKeyCreate(BaseModel):
+    key_id: str
+    public_key: str
+    label: str
+
+
+class SigningKeyResponse(BaseModel):
+    key_id: str
+    public_key: str
+    label: str
+    registered_at: str
+    retired_at: str | None = None
 
 
 class ReceiptIntegrityResponse(BaseModel):
@@ -49,6 +91,12 @@ class ReceiptIntegrityResponse(BaseModel):
     tool_name: str
     signature_valid: bool
     content_valid: bool
+    # Whether this receipt still sits correctly in its session's hash chain. A receipt
+    # can be individually intact while the chain around it has had a row deleted.
+    chain_valid: bool
+    chain_problems: list[str] = []
+    key_id: str
+    demo_key: bool = False
     integrity: Literal["INTACT", "TAMPERED"]
 
 

@@ -43,7 +43,7 @@ async def run_tests() -> int:
             _pass(f"Backend online — {before} receipts so far")
         except Exception as exc:
             _fail(f"Backend unreachable or unauthorized: {exc}")
-            _fail("Start it:  cd backend && RECEIPT_SECRET=dev-secret "
+            _fail("Start it:  cd backend && "
                   "API_KEYS='proxy:proxy:devproxy' python3 -m uvicorn main:app --reload")
             return 1
 

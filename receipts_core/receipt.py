@@ -239,6 +239,7 @@ def verify_chain(
     genesis: dict | None,
     receipts: list[dict],
     close: dict | None,
+    require_close: bool = True,
 ) -> list[str]:
     """Walk a session's chain structurally. Returns problems; empty means intact.
 
@@ -248,6 +249,10 @@ def verify_chain(
 
     This is the function that makes a deleted row visible: a missing seq leaves a gap,
     and the surviving receipt's prev_hash no longer matches its predecessor.
+
+    ``require_close=False`` is for a session still in progress, where no close record
+    exists yet and its absence is not a finding. An exported bundle always requires
+    one — without it the tail of the chain could have been trimmed unnoticed.
     """
     problems: list[str] = []
     ordered = sorted(receipts, key=lambda r: r["seq"])
@@ -290,7 +295,8 @@ def verify_chain(
         expected_seq += 1
 
     if close is None:
-        problems.append("missing session close record")
+        if require_close:
+            problems.append("missing session close record")
         return problems
 
     if close.get("seq") != expected_seq:

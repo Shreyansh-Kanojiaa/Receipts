@@ -135,8 +135,11 @@ def build_alert_payload(verdict, session_id, receipt):
         "timestamp": receipt.get("timestamp"),
         "input_hash": receipt.get("input_hash"),
         "output_hash": receipt.get("output_hash"),
-        "hmac_signature": receipt.get("hmac_signature"),
-        "source": "receipts-v1",
+        "signature": receipt.get("signature"),
+        # Without key_id the signature is unactionable — a consumer cannot know which
+        # public key to check it against.
+        "key_id": receipt.get("key_id"),
+        "source": "receipts-v2",
     }
 
 
@@ -149,7 +152,7 @@ Verdict:   {verdict}
 Timestamp: {receipt.get('timestamp')}
 Receipt:   {receipt.get('id')}
 
-Signature: {receipt.get('hmac_signature')}
+Signature: {receipt.get('signature')}
 
 ---
 This alert was sent by Receipts.

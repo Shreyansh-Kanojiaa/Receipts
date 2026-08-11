@@ -14,7 +14,10 @@ Receipts is an audit layer for AI tool use.
 ## Important invariants
 
 - Do not trust the agent's self-report. Verification must come from stored receipts.
-- `/tools/record` is the production receipting path. It signs already executed calls.
+- Do not let the backend sign production receipts. A store that can sign is a store that can forge, and the whole argument for the product collapses.
+- Chain continuity is NOT enforced at write time. Gaps are a verifier finding; enforcing them would make the store the chain authority and would drop a proxy's spooled replays.
+- Genesis and close records live in `session_chain`, never in `receipts` — in `receipts` they would skew stats and count as unclaimed receipts in verify-claim.
+- `/tools/record` is the production receipting path. It STORES already-signed calls; it does not sign. The proxy signs on the agent's host with a key the backend never holds — that is what makes a receipt evidence rather than a checksum.
 - `/tools/call` is demo-only mock execution and is gated by `ENABLE_DEMO_TOOLS`.
 - `signature_only` and `full_claim` are different scopes. Do not overwrite a richer `full_claim` verdict with a later signature-only sweep.
 - A `full_claim` claim must be complete. `verify-claim` escalates VERIFIED to CONTRADICTED when the session holds receipts the claim never mentioned, and returns them as `unclaimed_receipt_ids`.
@@ -44,13 +47,13 @@ dependency-light (`cryptography` only) — no FastAPI, no MCP SDK.
 ### Backend
 
 - `backend/main.py` — FastAPI routes, lifespan startup, timeout loop, alerts, demo run, rate limiting setup
-- `backend/database.py` — SQLite schema (receipts, sessions, api_keys, alert_rules), CRUD, session state, alert rules
-- `backend/signer.py` — canonical hashing (`json.dumps(sort_keys=True)`), HMAC signing, receipt assembly, signature verification
+- `backend/database.py` — SQLite schema (receipts, session_chain, signing_keys, sessions, api_keys, alert_rules), CRUD, session state, chain head, alert rules
+- `backend/signer.py` — Ed25519 verification against registered public keys; holds only the demo signing key used by `/tools/call` and `/demo/run`
 - `backend/verifier.py` — claim verification (`run_verify`) and session verdict derivation (`derive_verdict`)
-- `backend/auto_verify.py` — signature-only verification for session close / inactivity; skips sessions with existing full_claim verdicts
+- `backend/auto_verify.py` — signature + hash-chain verification for session close / inactivity; skips sessions with existing full_claim verdicts
 - `backend/alerts.py` — alert delivery: webhook (httpx), email (SMTP/STARTTLS with IPv4 resolution), Slack (Block Kit)
 - `backend/auth.py` — bearer / X-API-Key auth, three-tier role hierarchy (viewer < proxy < admin), bootstrap key seeding from `API_KEYS` env
-- `backend/settings.py` — pydantic-settings env-based config; production safety: missing/short RECEIPT_SECRET raises at startup
+- `backend/settings.py` — pydantic-settings env-based config; no signing secret (the proxy holds the key), only `DEMO_KEY_PATH` for the in-process demo tools
 - `backend/tools.py` — built-in demo tools (`write_file`, `http_fetch`, `db_query`) + `execute_tool()` dispatcher
 - `backend/models.py` — Pydantic v2 request/response schemas (ToolCallRequest, ToolRecordRequest, ReceiptResponse, ClaimedOutput, VerifyRequest, VerifyVerdict, VerifyResponse, DemoRunResponse, SessionResponse, CloseSessionResponse, AlertRule*)
 - `backend/logging_config.py` — structured JSON logging (JsonFormatter), context fields merged from `extra={}`, `prefers-reduced-motion` respected
@@ -111,7 +114,6 @@ pip install -r requirements.txt
 
 # Run the backend
 cd backend
-RECEIPT_SECRET=dev-secret \
 API_KEYS="dashboard:viewer:devviewer,proxy:proxy:devproxy" \
 python3 -m uvicorn main:app --reload
 
@@ -173,7 +175,7 @@ docker compose up --build
 - `auto_verify()` skips sessions with an existing `full_claim` verdict to avoid overwriting richer verdicts.
 - Rate limiting: global per-client-IP via slowapi, default `120/minute`.
 - Structured JSON logging: every log line is a JSON object with `ts`, `level`, `logger`, `message`, and context fields (session_id, tool_name, verdict, etc.).
-- Production safety: missing/short `RECEIPT_SECRET` raises at startup when `ENVIRONMENT=production`.
+- The backend holds no production signing key. `/tools/record` verifies submitted signatures against keys registered at `POST /keys` and rejects what does not verify; only `/tools/call` and `/demo/run` sign, with the loudly-labelled demo key.
 - CORS origins are configurable; default `*` in dev, locked down in production.
 
 ## Proxy notes
@@ -194,4 +196,4 @@ docker compose up --build
 - Alerts fire as background tasks after verification verdicts.
 - Email delivery uses SMTP/STARTTLS with forced IPv4 resolution (avoids Docker bridge IPv6 issues).
 - The `/alerts/{id}/test` endpoint sends a test alert with a fake receipt.
-- Webhook payload includes: event, verdict, session_id, receipt_id, tool_name, timestamp, hashes, hmac_signature, source.
+- Webhook payload includes: event, verdict, session_id, receipt_id, tool_name, timestamp, hashes, signature, key_id, source (`receipts-v2`).

@@ -12,12 +12,12 @@ Twelve focused modules, no internal abstraction layers:
 
 - **`main.py`** — FastAPI routes, lifespan startup (DB init, key seeding, timeout loop), rate limiting via slowapi. All endpoints listed below.
 - **`database.py`** — sqlite3 CRUD: receipts, sessions, api_keys, alert_rules tables. Module-level `DB_PATH` resolved from `DATABASE_URL` setting. `get_connection()` returns `Row`-factory connections.
-- **`signer.py`** — `hash_dict()`, `sign_receipt()`, `verify_receipt_signature()`, `build_receipt()`. Canonical form: `json.dumps(sort_keys=True, separators=(",",":"))`. Secret resolved once at import via `settings.resolved_secret()`.
+- **`signer.py`** — `verify_receipt_signature()` (Ed25519 against keys registered in `signing_keys`), `verify_receipt_content()`, and the demo-only signing key. The format itself lives in `receipts_core/`; see `docs/RECEIPT_FORMAT.md`.
 - **`verifier.py`** — `run_verify()` verifies claimed outputs against stored receipts (per-receipt verdicts written back to DB). `derive_verdict()` computes session-level verdict with severity ordering: TAMPERED > CONTRADICTED > UNVERIFIED.
 - **`auto_verify.py`** — signature-only verification for session close/inactivity. Skips sessions with existing `full_claim` verdict. Only writes `TAMPERED` per-receipt verdicts (intact receipts left unmarked). Fires TAMPERED alerts via `asyncio.create_task`.
 - **`alerts.py`** — `fire_alerts()` dispatches to `send_webhook()`, `send_email()`, `send_slack()`. Email uses SMTP/STARTTLS with forced IPv4 resolution (Docker bridge IPv6 workaround). Slack uses Block Kit formatting.
 - **`auth.py`** — `require_role()` FastAPI dependency. Role hierarchy: `viewer(1) < proxy(2) < admin(3)`. Keys via `Authorization: Bearer <key>` or `X-API-Key`. Bootstrap seeding from `API_KEYS` env on first startup.
-- **`settings.py`** — `pydantic-settings` `BaseSettings` subclass. Production safety: `resolved_secret()` raises if `RECEIPT_SECRET` is missing/short when `ENVIRONMENT=production`. All tunables (timeouts, rate limits, CORS, logging) env-configurable.
+- **`settings.py`** — `pydantic-settings` `BaseSettings` subclass. No signing secret: receipts are signed by the MCP proxy with Ed25519 and the backend only verifies. `DEMO_KEY_PATH` covers the in-process demo tools. All tunables (timeouts, rate limits, CORS, logging) env-configurable.
 - **`tools.py`** — mock tools (`write_file`, `http_fetch`, `db_query`) + `execute_tool()` dispatcher + `TOOL_REGISTRY`.
 - **`models.py`** — Pydantic v2 schemas: `ToolCallRequest`, `ToolRecordRequest`, `ReceiptResponse`, `ClaimedOutput`, `VerifyRequest`, `VerifyVerdict`, `VerifyResponse`, `DemoRunResponse`, `SessionResponse`, `CloseSessionResponse`, `AlertRuleCreate`, `AlertRuleUpdate`, `AlertRuleResponse`.
 - **`logging_config.py`** — `JsonFormatter` emitting one JSON object per line (ts, level, logger, message + context). `configure_logging()` called at startup.
@@ -84,7 +84,7 @@ React 19 + Vite 8 + Tailwind 3. Runs at `http://localhost:5173`. All UI in `fron
 
 1. **Live Ledger** — polls `/stats`, `/receipts/all`, `/sessions` every 3s. Stats count up from 0 on first load. New rows highlighted amber for 2s. Search, verdict filter, time filter, auto-refresh toggle, pagination (20/page).
 2. **Sessions** — polls `/sessions` every 5s. Shows session_id, started, duration, receipt count, status pill, scope pill, verdict. Click row → reconciliation.
-3. **Reconciliation** — select session from dropdown, run validation via `/sessions/{id}/verify-claim`. Per-receipt cards with field-level match status (tool_name, output_hash, hmac_signature, executed_at). On-record warning for existing full_claim verdicts. Export JSON.
+3. **Reconciliation** — select session from dropdown, run validation via `/sessions/{id}/verify-claim`. Per-receipt cards with field-level match status (tool_name, output_hash, signature, executed_at). On-record warning for existing full_claim verdicts. Export JSON.
 4. **Alerts** — CRUD for alert rules. Multi-step creation wizard (trigger → channel → config → name). Enable/disable toggle, test delivery, delete. Channels: webhook, email, Slack.
 5. **Help** — setup guides for Claude Code, Cursor, Slack, Gmail, Alertmanager, custom webhooks. Collapsible sections with code blocks.
 6. **Settings** — system config display table + raw hash toggle.
@@ -109,7 +109,6 @@ React 19 + Vite 8 + Tailwind 3. Runs at `http://localhost:5173`. All UI in `fron
 # Terminal 1 — backend
 cd ~/receipts && source .venv/bin/activate
 cd backend
-RECEIPT_SECRET=dev-secret \
 API_KEYS="dashboard:viewer:devviewer,proxy:proxy:devproxy" \
 python3 -m uvicorn main:app --reload
 
@@ -133,7 +132,7 @@ python -m pytest
 ## Docker
 
 ```bash
-cp .env.example .env  # fill in RECEIPT_SECRET, API_KEYS, RECEIPTS_PROXY_KEY
+cp .env.example .env  # fill in API_KEYS, RECEIPTS_PROXY_KEY
 docker compose up --build
 ```
 
